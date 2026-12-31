@@ -10,10 +10,10 @@ from pathlib import Path
 
 import lzokay
 from compatibility import monitor_packet
-from control import Controller, check, digest, load, word
+from control import HEADER, SEND, Controller, check, digest, load, word
 from monitor_tx import ENTRY, RETURN, STOP, program
 from packer import execute, unpack_code
-from signal_path import enc32, parcel, places, wide
+from signal_path import enc32, parcel, places, segments, wide
 
 STAGE_BIN = "ff2cc6c82631f031240f4aeb363e544220272e209b35cfe74db293e2bf68b256"
 STAGE_IMG = "0d64fdb9859ec9f7c548d0a21edee41c20549ea1f3ffbb8cca7b76a5eb18938c"
@@ -437,6 +437,94 @@ def test_vectors(img, info, bank=None):
     return report
 
 
+def dispatch(img, cpu):
+    """Separate output-state selection from preset routing. MP-300 only."""
+    state, pending = 0x25CD8C, 0x2C4C30
+    # Exercise the two-byte sender on synthetic data. Its actual caller
+    # and the timing of its messages are deliberately not assumed here.
+    message = 0x30030002
+    example = 0x20030000
+    for index in range(8):
+        cpu.u.mem_write(example + 0x80, struct.pack("<H", index))
+        args = cpu.call(0x4540 - HEADER, example, stop=SEND)
+        check(args[:3] == [message, 0x2000CC10, 2], "ARM state message")
+        check(parcel(cpu.u.mem_read(args[1], 2), 0) == index, "ARM state payload")
+    # Match the DSP handler in its own jump table, plus the comparison
+    # of pending/active halfwords and the store inside a branch delay slot.
+    table = immediate(img, 0xA80B06, 0xF14)
+    [offset] = [
+        pos + table - addr
+        for kind, addr, pos, size in segments(img)
+        if kind == "block" and addr <= table and table + 4 <= addr + size
+    ]
+    check(
+        immediate(img, 0xA80AD8, 0xF02) == message
+        and immediate(img, 0xA80AE8, 0xF02) == -message & 0xFFFFFFFF
+        and STOMP.offset(word(img, offset)) == 0xA80EB4
+        and immediate(img, 0xA80B10, 0xF08) == pending
+        and wide(img, 0xA80EB4) == 0x0F8C0002
+        and immediate(img, 0xA80ED0, 0x1A52) == state
+        and immediate(img, 0xA80EDC, 0x1A51) == pending
+        and parcel(img, 0xA80EE2) == 0xC321,
+        "DSP state comparison",
+    )
+    check(
+        immediate(img, 0xA7B15E, 0x1A52) == pending
+        and immediate(img, 0xA7B16A, 0x720) == 0x0400001A
+        and immediate(img, 0xA7B170, 0x1B42) == state
+        and immediate(img, 0xA7E52C, 0x1A5C) == state
+        and wide(img, 0xA803F8) == 0x0F82003C
+        and immediate(img, 0xA80402, 0xF0C) == state,
+        "DSP state update, read and bulk reference",
+    )
+    check(
+        immediate(img, 0xA7AF62, 0xF15) == 0x25CDE4
+        and immediate(img, 0xA7AF68, 0xF14) == 0x25C6A8
+        and immediate(img, 0xA7AF76, 0xC00) == 0xC9800006
+        and 0x25C6A8 + 201 * 8 <= state
+        and stores(img, STOMP, 0x2C4C6C) == [0xA7F202],
+        "Separate route packet and block length",
+    )
+    targets = [STOMP.offset(word(img, STOMP.table + 4 * i)) for i in range(8)]
+    check(
+        targets == [0xA7EA22, ENTRY, STOP, 0xA7ECD4, RETURN, RETURN, RETURN, 0xA7EE82],
+        "Output branch table",
+    )
+    # Cases 0, 2 and 7 each write M13 (ABI zero) to all four TX pairs.
+    for at in (0xA7EA48, 0xA7ECB0, 0xA7EEC0):
+        check(immediate(img, at - 6, 0xD02) == 0x80000C, "Clear loop")
+        for j, idx in enumerate((3, 2, 5, 4)):
+            check(
+                immediate(img, at + 6 * j, 0x50FE | idx << 9) == 0x96800000,
+                "Expected zero store",
+            )
+    # Case 3 uses a different set of inputs. Do not label its purpose.
+    other = [
+        immediate(img, off, op)
+        for off, op in ((0xA7ED46, 0xF13), (0xA7ED52, 0xF14), (0xA7ED58, 0xF12))
+    ]
+    check(other == [0x2C8088, 0x2C7F88, 0x2C4C88], "Other source buffers")
+    # I12 is used as a local return pointer in the replacement. Verify
+    # its reload before the enclosing function returns to its caller.
+    check(
+        wide(img, RETURN + 2) == 0x4DFE0E3F and wide(img, 0xA7EAE0) == 0x083F343F,
+        "Outer return via restored I12",
+    )
+    return {
+        "ARM_message": hex(message),
+        "synthetic_halfwords_checked": 8,
+        "active_selector": hex(state),
+        "targets": list(map(hex, targets)),
+        "zero_store_loops": [0, 2, 7],
+        "main_send_packer": 1,
+        "other_sources_case_3": list(map(hex, other)),
+        "return_only": [4, 5, 6],
+        "block_length_direct_store": "0xa7f202",
+        "I12_restore": "0xa7ea68",
+        "live_selection_observed": False,
+    }
+
+
 def serial(img, bank):
     cpu = Controller(img)
     cmd = monitor_packet(cpu, bank)
@@ -475,6 +563,7 @@ def serial(img, bank):
         check((wide if opcode > 65535 else parcel)(img, off) == opcode, "Dual store")
     return {
         "ARM_serial_output_ids": nodes,
+        "output_dispatch": dispatch(img, cpu),
         "ARM_packet": digest(cmd),
         "B_output_store_buffers": ["0x2c5288", "0x2c5388"],
         "B_output_checked_statically": True,

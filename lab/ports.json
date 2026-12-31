@@ -5,6 +5,40 @@
       2,
       0
     ],
+    "output_dispatch": {
+      "ARM_message": "0x30030002",
+      "synthetic_halfwords_checked": 8,
+      "active_selector": "0x25cd8c",
+      "targets": [
+        "0xa7ea22",
+        "0xa7eaec",
+        "0xa7ec72",
+        "0xa7ecd4",
+        "0xa7ea66",
+        "0xa7ea66",
+        "0xa7ea66",
+        "0xa7ee82"
+      ],
+      "zero_store_loops": [
+        0,
+        2,
+        7
+      ],
+      "main_send_packer": 1,
+      "other_sources_case_3": [
+        "0x2c8088",
+        "0x2c7f88",
+        "0x2c4c88"
+      ],
+      "return_only": [
+        4,
+        5,
+        6
+      ],
+      "block_length_direct_store": "0xa7f202",
+      "I12_restore": "0xa7ea68",
+      "live_selection_observed": false
+    },
     "ARM_packet": "b98ff764a2c380de338387fed93d53d93efa0b0cba3208148656edc3617f641c",
     "B_output_store_buffers": [
       "0x2c5288",
