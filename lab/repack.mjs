@@ -49,7 +49,9 @@ try {
   check(new DataView(result.buffer,result.byteOffset).getUint32(8,true)===result.length,'Bad length');
   const unpacked = decompress(result,0x7c,length);
   check(hash(unpacked)===cfg.expected,'Round trip failed');
-  console.log(JSON.stringify({model:meta.model,version:meta.version,unique_regions:sigs.length,
+  // bench.py uses this private pipe to extract only LZO token instructions.
+  if (cfg.token_pipe) process.stdout.write(result);
+  else console.log(JSON.stringify({model:meta.model,version:meta.version,unique_regions:sigs.length,
       container_bytes:result.length,unpacked_bytes:length,container_sha256:hash(result),
       reconstructed_exactly:true,output_file:false}));
 } finally {

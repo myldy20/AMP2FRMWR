@@ -2,7 +2,8 @@
 """Experimental SHARC+ code for the Stomp packer, host test only.
 
 Route two mono sources on SEND, keep stereo guitar in the local
-monitor. Assumes the exact Serial preset and 64-word input block in ports.py.
+monitor. Assumes the Serial (v2) or two-input A/B-Y (v3) routing and a
+64-word input block. Only one of those routes is compiled at a time.
 Parameter 5 enables SEND L/R, parameter 6 is the percentage of bass.
 No firmware file writer, gain compensation or ramp.
 """
@@ -59,25 +60,38 @@ def stereo_loop():
     return loop(32, block, 4)
 
 
-def read_loop():
+def read_loop(dual=False):
     """R0 accumulates mismatches. R9 is an unsigned float bit pattern."""
     mask = imm(20, 0x25C828) + imm(1, 0x10003)
-    mask += load(4, 0) + load(4, 2)  # A4 enabled and module ID
+    # v3 skips two unused fields with one post-modify instead of loading
+    # them. The four bytes saved pay for the two 32-bit topology constants.
+    advance = op(0x687E, 0x193F) if dual else load(4, 2)
+    following = b"" if dual else load(4, 2) * 2
+    mask += load(4, 0) + advance  # A4 enabled and module ID
     mask += op(0xC101, 0xF81, 14, 0xC121, 0xCD02)
-    mask += load(4, 2) * 3 + op(0xCD02)  # skip two words, Mono L == 0
-    mask += load(4, 2) * 3  # skip Send and Return levels, read Mix
+    mask += following + advance + op(0xCD02)  # Mono L == 0
+    mask += following + load(4, 2)  # skip Send and Return levels, read Mix
     mask += load(4, 3) + load(4, 9)  # SEND L/R and Mon Bass
     mask += imm(1, 0x42C80000) + op(0xC121, 0xCD02)  # Mix == 100
     # COMPU(R9,R1) rejects negatives, >100, infinities and NaNs.
     return mask + op(0x180, 0xB091)
 
 
-def guard():
+def guard(dual=False):
     # Exact +1.0f opts in. Keep the same 1.0 in F10 for the complement.
     mask = imm(10, 0x3F800000) + op(0xC13A, 0xCD03)
-    for address, expected in ((0x25CC8C, 5), (0x25CC94, 2), (0x25CCA0, 0)):
+    # v3: A4 ends the first mixer leg, no split, A goes to Output.
+    # Physical input assignments stay editable (e.g. bass on Input R).
+    fields = (
+        ((0x25C8A0, 4 << 16), (0x25CCAC, 0xFFFF), (0x25CC94, 0))
+        if dual
+        else ((0x25CC8C, 5), (0x25CC94, 2), (0x25CCA0, 0))
+    )
+    for address, expected in fields:
         mask += op(0x1002) + enc32(address)
-        if expected:
+        if expected > 0x7FFF:
+            mask += imm(1, expected) + op(0xC121)
+        elif expected:
             mask += op(0xF81, expected, 0xC121)
         mask += op(0xCD02)  # OR updates AZ
     return mask
@@ -102,7 +116,7 @@ def monitor_loop():
     return loop(32, block)
 
 
-def program():
+def program(dual=False):
     code = bytearray()
     labels, refs = {}, []
 
@@ -120,9 +134,9 @@ def program():
     branch("pack", 0x7BE)
 
     code += imm(16, 0x2C5288) + imm(17, 0x2C5488) + imm(18, 0x25BEA8)
-    code += read_loop()
+    code += read_loop(dual)
     branch("normal", 0x724)  # IF GT (raw value outside [0,100])
-    code += guard()
+    code += guard(dual)
     branch("normal", 0x720)  # IF NE
     # F9 = Mon Bass * 0.01f. F10 = 1.0f - F9.
     code += imm(15, 0x3C23D70A) + op(0xCF9F, 0xC9A9)

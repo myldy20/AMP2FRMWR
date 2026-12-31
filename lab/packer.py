@@ -179,6 +179,9 @@ def execute(
                 regs[1], side[0] = side[0], regs[1]
             else:
                 raise ValueError(f"Unhandled SIMD operation {ins:#x} at {pc:#x}")
+        elif ins == 0x687E193F:  # R2 = DM(I4,3), word-scaled post-update
+            transfer(4, 2, False)
+            regs[20] += 8
         elif h in (0x1000, 0x1002):
             regs[h & 15] = ram[ins & 0xFFFFFFFF]
         elif h == 0xF81:

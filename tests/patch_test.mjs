@@ -115,3 +115,5 @@ for (const path of process.argv.slice(2)) {
   await assert.rejects(experiment(src, "send"));
 }
 console.log("Browser logic tests passed");
+
+await import("./bench_test.mjs");

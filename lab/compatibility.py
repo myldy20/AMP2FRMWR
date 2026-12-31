@@ -53,16 +53,24 @@ def migration(cpu, candidate, bank, n):
     }
 
 
-def monitor_preset(cpu, bank):
+def monitor_preset(cpu, bank, *, dual=False, reverse=False, ir=0):
     """Exercise the factory Serial path and the Stomp controller output selector."""
     # Basic Bass -> FX Loop(mono L, Send 0, Return 0, Mix 100) -> Twin chain.
-    p = bytearray(topology(fixture(cpu, bank), 6, -1))
+    check(dual or not reverse, "Serial has no second Input node")
+    nodes = (-1, 4) if dual else (6, -1)
+    p = bytearray(topology(fixture(cpu, bank, ir), *nodes))
     p[0x83:0x8F] = bytes([8, 9, 10, 11] + list(range(8)))
     p[0x91 + 11] = 14
     struct.pack_into("<I", p, 0xA0 + 4 * 11, cpu.code(14, 0))
     struct.pack_into("<25f", p, 0xD8 + 100 * 11, 0, 0, 0, 100, *([0] * 21))
     struct.pack_into("<f", p, 0x1D78 + 4, 0)
     struct.pack_into("<f", p, 0x1D78 + 112 + 4, 0)
+    if dual:
+        # A4 sends the bass out. No return cable. Mute A *at the mixer*
+        # so that only B continues through the last two slots on row A.
+        struct.pack_into("<2f", p, 0x1C98, int(reverse), 0)
+        struct.pack_into("<2f", p, 0x1D08, int(not reverse), 0)
+        struct.pack_into("<7f", p, 0x1E84, 0, 0, 100, 0, 0, 50, 0)
     return p
 
 

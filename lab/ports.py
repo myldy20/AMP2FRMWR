@@ -332,7 +332,7 @@ def vectors():
     ]
 
 
-def test_vectors(img, info, bank=None, exhaustive=False):
+def test_vectors(img, info, bank=None, exhaustive=False, *, dual=False):
     candidate = bank is not None
     entries, count, initial, destinations = trace(img, info)
     begin = info.pack
@@ -344,13 +344,13 @@ def test_vectors(img, info, bank=None, exhaustive=False):
     ops = original_ops
     if candidate:
         check(info == STOMP, "Wrong target")
-        code = program()
+        code = program(dual)
         img = in_memory(img, {**control_changes(img), ENTRY: code})
         ops = unpack_code(img, begin, end)
         cpu = Controller(img)
         ui = ui_test(img)
         update = verify_update_path(img)
-        packets = control_packets(img, bank)
+        packets = control_packets(img, bank, dual=dual)
         disabled, levels, off_again = packets[0], packets[1:-1], packets[-1]
         check(len(levels) == 101, "Not all settings transmitted")
         command = levels[50]
@@ -435,10 +435,11 @@ def test_vectors(img, info, bank=None, exhaustive=False):
             (BASS, 0x42C80001),
             (BASS, 0x7F800000),
             (BASS, 0x7FC00000),
-            (0x5E4, 0),
-            (0x5EC, 1),
-            (0x5F8, 1),
         ]
+        if dual:
+            differences += [(0x1F8, 0), (0x1F8, 0x40001), (0x604, 0), (0x5EC, 1)]
+        else:
+            differences += [(0x5E4, 0), (0x5EC, 1), (0x5F8, 1)]
         for offset, other in differences:
             cmd = bytearray(command)
             struct.pack_into(

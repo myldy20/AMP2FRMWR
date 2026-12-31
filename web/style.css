@@ -599,3 +599,64 @@ footer.wrap {
     font-size: 13px;
   }
 }
+
+.benchLink {
+  margin-left: auto;
+  padding: 8px 0 12px;
+  font-weight: 600;
+  color: var(--b);
+  text-decoration: none;
+}
+.bench .intro {
+  flex-wrap: wrap;
+}
+.bench article p {
+  font-size: 15px;
+}
+.bench .variant {
+  min-height: 7.6em;
+  color: var(--muted);
+}
+.bench .variant b {
+  color: #f5f6f5;
+}
+.bench .feeds .leg {
+  grid-template-columns: 1fr 1.8fr 0.85fr;
+}
+.bench .bridge {
+  padding-inline: 7px;
+}
+.bench .warning a {
+  color: var(--a);
+}
+#proof {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  color: var(--b);
+  padding: 12px;
+  background: #14181a;
+  border-radius: 8px;
+}
+@media (max-width: 520px) {
+  .bench .feeds .leg {
+    font-size: 12px;
+    padding: 13px 6px;
+  }
+  .benchLink {
+    margin-left: 0;
+    font-size: 14px;
+  }
+  .bench .variant {
+    min-height: 0;
+  }
+}
+@media (max-width: 375px) {
+  nav button,
+  .benchLink {
+    font-size: 12px;
+  }
+  .bench .feeds .leg {
+    font-size: 11px;
+  }
+}

@@ -158,7 +158,7 @@ export async function readImage(input) {
     fail("Неожиданный заголовок MP-300.");
   const image = decode(binary.subarray(124), profile.size);
   if ((await sha(image)) !== profile.image) fail("Ошибка проверки распаковки.");
-  return { original, image };
+  return { original, image, binary };
 }
 
 // IPS records use one-byte writes at 24-bit positions. Firmware data stays local.

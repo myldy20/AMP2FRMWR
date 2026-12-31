@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#15181a" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <title>Два входа · AMP2FRMWR</title>
+    <link rel="icon" href="./mark.svg" />
+    <link rel="stylesheet" href="./style.css" />
+    <script type="module" src="./bench-ui.mjs"></script>
+  </head>
+  <body>
+    <header>
+      <div class="row wrap">
+        <a class="brand repo" href="./"
+          ><img src="./mark.svg" width="34" height="34" alt="" />AMP2FRMWR</a
+        >
+        <a
+          class="repo"
+          href="https://github.com/myldy20/AMP2FRMWR/blob/main/docs/bench.md"
+          >Инструкция ↗</a
+        >
+      </div>
+    </header>
+    <main class="wrap bench">
+      <div class="intro">
+        <div>
+          <p class="label">AMPERO II STOMP · MP-300 · V3</p>
+          <h1>Бас и гитара на двух входах</h1>
+        </div>
+        <span class="badge">На стенде не проверено</span>
+      </div>
+      <div class="columns">
+        <article>
+          <h2>Сначала проверь штатный пресет</h2>
+          <p class="muted">
+            Создай копию пустого пресета. Из Parallel перетащи выход B между A4
+            и A5. Получится A/B-Y без Split. RETURN оставь пустым.
+          </p>
+          <div
+            class="segments taps"
+            role="group"
+            aria-label="Схема подключения гитары"
+          >
+            <button id="guitarL" aria-pressed="true">Гитара в L</button>
+            <button id="guitarR" aria-pressed="false">Гитара в R</button>
+          </div>
+          <p class="muted" id="inputText" aria-live="polite">
+            В обоих узлах IN выбери Source = Input. Установи Input CH для A в R,
+            для B в L.
+          </p>
+          <div class="serial feeds" aria-label="Прохождение сигнала">
+            <div class="leg">
+              <span id="bassIn">Бас · R</span><b>A1–A3 → FX Loop</b
+              ><strong>SEND L</strong>
+            </div>
+            <div class="leg">
+              <span id="guitarIn">Гитара · L</span><b>B1–B6 → Mixer</b
+              ><strong>A5–A6</strong>
+            </div>
+            <div class="bridge">Mixer после A4 · A Level 0 · B Level 100</div>
+          </div>
+          <p>
+            <b>A4 · FX Loop</b> включён. Выбери Mono (L), Mix 100, Send Level 0
+            дБ. У микшера оставь Master 50, обе панорамы по центру и Master Sum
+            Off. Выход A назначь на Output. Выбор входов меняет только эту
+            подсказку. BIN одинаковый.
+          </p>
+          <p>
+            <b>На штатной прошивке</b> проверь по одному инструменту. В SEND L
+            должен идти бас, в MAIN и наушники — только гитара. Если это не так,
+            остановись на этом шаге.
+          </p>
+          <details open>
+            <summary>Что добавляет сборка B</summary>
+            <p>
+              В нужном пресете включи SEND L/R в A4. В пульт идут бас через SEND
+              L и гитара в моно через SEND R. Нужен кабель TRS → 2 × TS. В MAIN
+              и PHONES ожидается общий микс.
+            </p>
+            <p>
+              Mon Bass регулирует долю баса от 0 до 100. При 50 коэффициенты
+              одинаковые. Отключение петли или смена пресета могут убрать гитару
+              из SEND R.
+            </p>
+            <a href="./#send">Сравнить монитор и пульт в браузере →</a>
+          </details>
+        </article>
+        <article>
+          <h2>Тестовый BIN из оригинала</h2>
+          <p class="muted">
+            Только
+            <a
+              href="https://res.hotoneaudio.com/prod/support/Ampero%20II%20Stomp%20Firmware%20V2.5.0.1785377432004.zip"
+              >Stomp 2.5.0 ↓</a
+            >
+            от Hotone. Оба варианта собираются из одного исходного файла. Всё
+            остаётся в браузере.
+          </p>
+          <div class="warning">
+            <b>Есть риск потери данных и отказа загрузки</b>
+            <p>
+              До установки сохрани пресеты и IR, подготовь оригинальный BIN и
+              проверь вход в режим восстановления. Приём файла редактором и
+              откат не проверены.
+              <a
+                href="https://github.com/myldy20/AMP2FRMWR/blob/main/docs/bench.md#before"
+                >Как подготовиться ↗</a
+              >
+            </p>
+          </div>
+          <div class="segments taps" role="group" aria-label="Тестовая сборка">
+            <button id="ui" aria-pressed="true">A · Меню</button>
+            <button id="dual" aria-pressed="false">B · A/B-Y</button>
+          </div>
+          <p id="uiNote" class="variant">
+            <b>Проверка меню.</b> В таблицы FX Loop добавлены SEND L/R и Mon
+            Bass. Код DSP штатный. Проверь видимость параметров, запись в копию
+            пресета и повторную загрузку. Звук от новых ручек меняться не
+            должен.
+          </p>
+          <p id="dualNote" class="variant" hidden>
+            <b>Проверка звука.</b> Включает меню и новый код DSP. Первые
+            измерения делай на тихом входном сигнале, с записью выходов, без
+            надетых наушников. Не подключай SEND к RETURN.
+          </p>
+          <label class="drop" id="drop">
+            <b id="name">Выбрать оригинальный ZIP или BIN</b>
+            <small>До 32 МБ · файл можно перетащить сюда</small>
+            <input id="stock" type="file" accept=".zip,.bin" />
+          </label>
+          <p id="feedback" role="status"></p>
+          <div class="buttons">
+            <button id="build" class="primary" disabled>
+              Собрать A · Меню
+            </button>
+          </div>
+          <div id="downloads" hidden>
+            <pre id="proof"></pre>
+            <div class="buttons">
+              <button class="secondary" id="saveBin">Скачать BIN</button
+              ><button class="secondary" id="saveReport">Отчёт JSON</button>
+            </div>
+          </div>
+          <details>
+            <summary>Что проверяет сборщик</summary>
+            <p>
+              Проверяются контрольные суммы исходного BIN, распакованных данных,
+              нового аудиокода и собранного файла. После пересборки каждый байт
+              сверяется повторно. Сайт не подключается к педали.
+            </p>
+            <p>
+              Обе сборки устанавливаются на всё устройство. В варианте B новый
+              маршрут требует подходящего пресета и SEND L/R в положении On. На
+              остальных пресетах проверено совпадение данных в модели.
+            </p>
+            <a
+              href="https://github.com/myldy20/AMP2FRMWR/blob/main/lab/dual.json"
+              >Протокол эмуляции ↗</a
+            >
+          </details>
+        </article>
+      </div>
+      <noscript>Включи JavaScript, чтобы собрать файл в браузере.</noscript>
+    </main>
+    <footer class="wrap row">
+      <a href="./">← К экспериментам</a><span>Независимый проект · GPLv3</span>
+    </footer>
+  </body>
+</html>

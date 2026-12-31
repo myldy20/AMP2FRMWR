@@ -224,10 +224,10 @@ def verify_update_path(img):
     }
 
 
-def control_packets(img, bank):
+def control_packets(img, bank, *, dual=False):
     """Run stock ARM functions on a synthetic preset, including the update path."""
     cpu = Controller(img)
-    p = monitor_preset(cpu, bank)
+    p = monitor_preset(cpu, bank, dual=dual)
     template = cpu.packet(p)
     slot = p[0x83 + FX_POS]
     check(slot == 11 and p[0x91 + slot] == 14, "Expected remapped FX Loop")
