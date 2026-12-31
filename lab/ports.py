@@ -5,12 +5,21 @@ import argparse
 import json
 import struct
 import zipfile
+from ctypes import c_float
 from dataclasses import dataclass
 from pathlib import Path
 
 import lzokay
 from compatibility import monitor_packet
-from control import HEADER, SEND, Controller, check, digest, load, word
+from control import HEADER, SEND, Controller, check, digest, in_memory, load, word
+from loop_controls import (
+    BASS,
+    GATE,
+    control_changes,
+    control_packets,
+    ui_test,
+    verify_update_path,
+)
 from monitor_tx import ENTRY, RETURN, STOP, program
 from packer import execute, unpack_code
 from signal_path import enc32, parcel, places, segments, wide
@@ -323,62 +332,75 @@ def vectors():
     ]
 
 
-def test_vectors(img, info, bank=None):
+def test_vectors(img, info, bank=None, exhaustive=False):
     candidate = bank is not None
-    command = None
     entries, count, initial, destinations = trace(img, info)
     begin = info.pack
     end = begin + STOP - ENTRY
     sources = [info.audio + 256 * i for i in (0, 1, 2, 5, 6, 7, 8)]
     for entry, (left, right) in zip(entries, [(0, 2), (3, 4), (5, 6), (1, 1)]):
         entry["source_lanes"] = [hex(sources[left]), hex(sources[right])]
+    original_ops = unpack_code(img, begin, end)
+    ops = original_ops
     if candidate:
         check(info == STOMP, "Wrong target")
-        # Replace the block in a private copy only. No image is emitted.
         code = program()
+        img = in_memory(img, {**control_changes(img), ENTRY: code})
+        ops = unpack_code(img, begin, end)
         cpu = Controller(img)
-        command = monitor_packet(cpu, bank)
+        ui = ui_test(img)
+        update = verify_update_path(img)
+        packets = control_packets(img, bank)
+        disabled, levels, off_again = packets[0], packets[1:-1], packets[-1]
+        check(len(levels) == 101, "Not all settings transmitted")
+        command = levels[50]
         fallback = bytearray(command)
-        struct.pack_into("<f", fallback, 0x19C, 99)  # One step below Mix 100
-        original_ops = unpack_code(img, begin, end)
-        img = bytearray(img)
-        img[begin:end] = code + struct.pack("<H", 1) * ((end - begin - len(code)) // 2)
-    ops = unpack_code(img, begin, end)
+        struct.pack_into("<f", fallback, 0x19C, 99)
+        sweep_blocks = 0
+
+    # An independent reference uses one float32 rounding per arithmetic op.
+    def scale(x, w):
+        return c_float(x * w).value
+
+    def mixed(g, b, w):
+        return c_float(scale(g, c_float(1 - w).value) + scale(b, w)).value
+
     for i, block in enumerate(vectors(), 1):
-        result, steps = execute(
-            ops,
+        params = (
             begin,
             info.epilogue,
             count,
             dict(zip(sources, block)),
             destinations,
             initial,
-            command,
         )
+        unchanged, steps = execute(original_ops, *params)
         main, aux, send, u1, u2, u3, u4 = block
-        if candidate:
-            params = (
-                begin,
-                info.epilogue,
-                count,
-                dict(zip(sources, block)),
-                destinations,
-                initial,
-            )
-            unchanged, _ = execute(original_ops, *params)
-            actual, _ = execute(ops, *params, fallback)
-            check(actual == unchanged, f"Fallback differs on vector {i}")
-            monitor = []
-            foh = []
-            for k in range(0, 64, 2):
-                bass = send[k]
-                guitar = (main[k] + main[k + 1]) / 2
-                monitor.extend(((main[k] + bass) / 2, (main[k + 1] + bass) / 2))
-                foh.extend((bass, guitar))
-            main, send = monitor, foh
         for j, pair in enumerate([(main, send), (u1, u2), (u3, u4), (aux, aux)]):
-            expected = [pcm(value) for row in zip(*pair) for value in row]
-            check(result[j] == expected, f"Vector {i} failed at TX{j}")
+            expected = [pcm(v) for row in zip(*pair) for v in row]
+            check(unchanged[j] == expected, f"Stock vector {i} failed at TX{j}")
+        if not candidate:
+            continue
+        for test in (disabled, fallback, off_again):
+            actual, _ = execute(ops, *params, test)
+            check(actual == unchanged, f"Fallback differs on vector {i}")
+        foh = [
+            pcm(x)
+            for k in range(0, 64, 2)
+            for x in (send[k], (main[k] + main[k + 1]) / 2)
+        ]
+        # The fast run sweeps all levels on three blocks and five on each
+        # impulse. The publication run crosses all 451 blocks with 101 levels.
+        for level in (
+            range(101) if exhaustive or i in (1, 450, 451) else (0, 25, 50, 75, 100)
+        ):
+            w = scale(level, c_float(0.01).value)
+            result, steps = execute(ops, *params, levels[level])
+            monitor = [pcm(mixed(x, send[k & ~1], w)) for k, x in enumerate(main)]
+            check(result[0][::2] == monitor, f"Monitor mismatch {i}/{level}")
+            check(result[0][1::2] == foh, f"Desk mismatch {i}/{level}")
+            check(result[1:] == unchanged[1:], f"Other TX mismatch {i}/{level}")
+            sweep_blocks += 1
     report = {
         "single_impulses": 448,
         "blocks": i,
@@ -405,6 +427,14 @@ def test_vectors(img, info, bank=None):
             (0x184, 13),
             (0x190, 0x3F800000),
             (0x19C, 0x42C60000),
+            (GATE, 0),
+            (GATE, 0x3F000000),
+            (GATE, 0x3F800001),
+            (GATE, 0x7FC00000),
+            (BASS, 0xBF800000),
+            (BASS, 0x42C80001),
+            (BASS, 0x7F800000),
+            (BASS, 0x7FC00000),
             (0x5E4, 0),
             (0x5EC, 1),
             (0x5F8, 1),
@@ -417,14 +447,24 @@ def test_vectors(img, info, bank=None):
             observed, _ = execute(ops, *params, cmd)
             check(observed == reference_words, f"Unhandled change at {offset:#x}")
         report.update(
+            ui=ui,
+            update_path=update,
+            full_vs_incremental=len(packets),
+            levels_checked=len(levels),
+            level_block_combinations=sweep_blocks,
+            desk_words_checked=sweep_blocks * 64,
+            monitor_words_checked=sweep_blocks * 64,
+            exhaustive=exhaustive,
             fallback_blocks_compared=i,
+            fallback_cases=["SEND L/R Off", "Mix 99", "Off after 100"],
             factory_output_matches=len(bank),
             negative_controls=len(differences),
             fallback_instructions=normal_steps,
             code_bytes=len(code),
             available_bytes=end - begin,
             code_sha256=digest(code),
-            tx0_frame=["(G_L+B)/2", "B", "(G_R+B)/2", "(G_L+G_R)/2"],
+            weight="w = Mon Bass / 100",
+            tx0_frame=["G_L*(1-w)+B*w", "B", "G_R*(1-w)+B*w", "(G_L+G_R)/2"],
             tx1_to_tx3="unchanged against independent reference",
             hardware_tested=False,
         )
@@ -504,8 +544,7 @@ def dispatch(img, cpu):
         for off, op in ((0xA7ED46, 0xF13), (0xA7ED52, 0xF14), (0xA7ED58, 0xF12))
     ]
     check(other == [0x2C8088, 0x2C7F88, 0x2C4C88], "Other source buffers")
-    # I12 is used as a local return pointer in the replacement. Verify
-    # its reload before the enclosing function returns to its caller.
+    # Verify the enclosing function reloads its return pointer.
     check(
         wide(img, RETURN + 2) == 0x4DFE0E3F and wide(img, 0xA7EAE0) == 0x083F343F,
         "Outer return via restored I12",
@@ -576,20 +615,25 @@ def main():
     ap.add_argument("--dub11", type=Path)
     ap.add_argument("--stage", type=Path)
     ap.add_argument("--dub22", type=Path)
+    ap.add_argument(
+        "--all-levels",
+        action="store_true",
+        help="Cross all 451 vectors with all 101 monitor settings",
+    )
     args = ap.parse_args()
     img, bank = load(args.stock, "stock")
     data = {
         "scope": "Host execution of dispatch case 1 only. Static DMA and pin lookup. No board or analog test.",
         "serial": serial(img, bank),
         "stock": test_vectors(img, STOMP),
-        "monitor": test_vectors(img, STOMP, bank),
+        "monitor": test_vectors(img, STOMP, bank, args.all_levels),
     }
     if args.dub11:
         dub, bank = load(args.dub11, "dub11")
         check(serial(dub, bank) == data["serial"], "Dubshift 1.1 Serial differs")
         check(test_vectors(dub, STOMP) == data["stock"], "Dubshift 1.1 path differs")
         check(
-            test_vectors(dub, STOMP, bank) == data["monitor"],
+            test_vectors(dub, STOMP, bank, args.all_levels) == data["monitor"],
             "Dubshift 1.1 monitor differs",
         )
         data["dubshift_1.1"] = "same tested path and results"

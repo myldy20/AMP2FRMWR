@@ -131,18 +131,65 @@
     "single_impulses": 448,
     "blocks": 451,
     "words_compared": 230912,
-    "instructions_per_block": 1596,
+    "instructions_per_block": 1712,
+    "ui": {
+      "names": [
+        "Type",
+        "Send Level",
+        "Return Level",
+        "Mix",
+        "SEND L/R",
+        "Mon Bass"
+      ],
+      "switch": [
+        "Off",
+        "On"
+      ],
+      "default": [
+        "Off",
+        50
+      ],
+      "formatted_values": 103,
+      "formatter_only": "Thumb/VFP-DP model (A15)",
+      "display_tested": false
+    },
+    "update_path": {
+      "command": "0x3001000a",
+      "handler": "0xa81986",
+      "copied_values": 25,
+      "active": [
+        "0x25c848",
+        "0x25c84c"
+      ],
+      "staging": [
+        "0x25cf84",
+        "0x25cf88"
+      ],
+      "handler_checked_statically": true
+    },
+    "full_vs_incremental": 103,
+    "levels_checked": 101,
+    "level_block_combinations": 45551,
+    "desk_words_checked": 2915264,
+    "monitor_words_checked": 2915264,
+    "exhaustive": true,
     "fallback_blocks_compared": 451,
+    "fallback_cases": [
+      "SEND L/R Off",
+      "Mix 99",
+      "Off after 100"
+    ],
     "factory_output_matches": 99,
-    "negative_controls": 8,
-    "fallback_instructions": 1340,
+    "negative_controls": 16,
+    "fallback_instructions": 1365,
     "code_bytes": 390,
     "available_bytes": 390,
-    "code_sha256": "e6e56403555268cf0e246fc5ca387494df45d47c02a70e67606552fa02bb5b34",
+    "code_sha256": "9e2b2dcbd541db0c1bf444518a4e35baf2f53b9454daf167611435fabc0e608d",
+    "weight": "w = Mon Bass / 100",
     "tx0_frame": [
-      "(G_L+B)/2",
+      "G_L*(1-w)+B*w",
       "B",
-      "(G_R+B)/2",
+      "G_R*(1-w)+B*w",
       "(G_L+G_R)/2"
     ],
     "tx1_to_tx3": "unchanged against independent reference",

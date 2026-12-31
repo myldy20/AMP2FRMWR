@@ -184,6 +184,53 @@ function ipsFromEdits(changes, size) {
   return Uint8Array.from(bytes);
 }
 
+// File offsets are relative to the stock scatter-load record. These are
+// the only editable FX Loop fields in addition to the SHARC TX loop.
+const uiFields = [
+  [0xa8974, 4],
+  [0xa8a8c, 2],
+  [0xa8c30, 4],
+  [0xa8d48, 4],
+  [0xa8e60, 4],
+  [0xa8f78, 4],
+  [0xa9090, 4],
+  [0xa9100, 156],
+  [0xdf090, 4],
+  [0xdf0ac, 2],
+  [0xdf0cc, 8],
+  [0xdf430, 8],
+  [0xdf794, 8],
+  [0xdfaf8, 8],
+];
+
+export function checkSendPlan(base, changes) {
+  if (!["stock", "dub11"].includes(base)) fail("Неизвестная версия.");
+  const shift = base === "stock" ? 0 : 0x580;
+  let arm = 0,
+    dsp = 0;
+  for (const [pos] of changes) {
+    if (pos >= 0xa7eaec && pos < 0xa7ec72) dsp++;
+    else if (
+      uiFields.some(
+        ([start, len]) => pos >= start + shift && pos < start + shift + len,
+      )
+    )
+      arm++;
+    else fail("Правка за пределами таблиц FX Loop и блока SHARC.");
+  }
+  if (arm !== 100 || dsp !== 379) fail("Неполный набор правок SEND L/R.");
+  return { shift, arm, dsp };
+}
+
+async function verifyTables(copy, shift, expected) {
+  const a = copy.subarray(0xa8810 + shift, 0xa9200 + shift);
+  const b = copy.subarray(0xdf058 + shift, 0xdfb00 + shift);
+  const both = new Uint8Array(a.length + b.length);
+  both.set(a);
+  both.set(b, a.length);
+  if ((await sha(both)) !== expected) fail("Не совпали таблицы FX Loop.");
+}
+
 export async function experiment(source, width) {
   const profile = profiles[source.original],
     monitor = width === "send",
@@ -191,11 +238,7 @@ export async function experiment(source, width) {
   if (!plan || ![7, 8, 9, "send"].includes(width)) fail("Нет такого профиля.");
   if ((await sha(source.image)) !== profile.image)
     fail("Исходный образ изменился.");
-  if (
-    monitor &&
-    plan.changes.some(([pos]) => pos < 0xa7eaec || pos >= 0xa7ec72)
-  )
-    fail("Правка за пределами блока SHARC.");
+  const region = monitor ? checkSendPlan(profile.base, plan.changes) : null;
   const ips = ipsFromEdits(plan.changes, source.image.length);
   const copy = source.image.slice();
   for (let p = 5; p < ips.length - 3; p += 6) {
@@ -205,6 +248,7 @@ export async function experiment(source, width) {
   }
   if (monitor && (await sha(copy.subarray(0xa7eaec, 0xa7ec72))) !== plan.code)
     fail("Не совпал код выходного блока SHARC.");
+  if (monitor) await verifyTables(copy, region.shift, plan.tables);
   const rebuilt = await sha(copy);
   if (rebuilt !== plan.hash)
     fail("Результат отличается от проверенного в лаборатории.");
@@ -222,16 +266,35 @@ export async function experiment(source, width) {
     ...(monitor
       ? {
           mode: "Serial with FX Loop in A4, enabled, Mono L, Mix 100",
-          behavior: "Automatic on matching DSP fields. No menu switch.",
+          behavior:
+            "Requires explicit SEND L/R On plus matching route and FX Loop settings.",
+          monitor_controls: {
+            location: "A4 / FX Loop",
+            enable: "SEND L/R",
+            default_on: false,
+            balance: "Mon Bass",
+            min: 0,
+            max: 100,
+            step: 1,
+            default: 50,
+            bass_weight: "w = Mon Bass / 100",
+            send_independent_in_emulator: true,
+            hardware_ui_verified: false,
+            analog_outputs_verified: false,
+            preview_embedded: false,
+          },
+          changed_arm_table_bytes: region.arm,
+          changed_sharc_bytes: region.dsp,
+          fx_tables_sha256: plan.tables,
           sharc_code_sha256: plan.code,
           independent_phones: false,
           expected_send: ["bass", "mono guitar"],
           expected_main_and_phones: [
-            "(guitar L + bass)/2",
-            "(guitar R + bass)/2",
+            "guitar L*(1-w) + bass*w",
+            "guitar R*(1-w) + bass*w",
           ],
           caution:
-            "Do not return SEND to the input. No device, routing-transition or gain test.",
+            "Do not connect SEND to RETURN. Route changes may remove guitar from SEND R. No hardware test.",
         }
       : {}),
     hardware_tested: false,

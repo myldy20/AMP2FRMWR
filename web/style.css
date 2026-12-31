@@ -503,3 +503,99 @@ footer.wrap {
     font-size: 14px;
   }
 }
+#sendGuide .serial {
+  margin: 18px 0;
+}
+#sendGuide p {
+  font-size: 15px;
+}
+#sendGuide + .muted {
+  margin-top: 20px;
+}
+#sendGuide:not([hidden]) + .muted {
+  border-top: 1px solid var(--line);
+  padding-top: 18px;
+}
+.balanceScreen label[for="monBass"] {
+  font:
+    bold 18px ui-monospace,
+    monospace;
+}
+#bassValue {
+  font-size: 23px;
+  color: var(--b);
+}
+#monBass {
+  width: 100%;
+  margin: 8px 0 0;
+  height: 36px;
+  appearance: none;
+  background: linear-gradient(to right, var(--a), #d7dad9, var(--b)) center /
+    100% 6px no-repeat;
+  cursor: pointer;
+}
+#monBass::-webkit-slider-thumb {
+  appearance: none;
+  background: #fff;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 3px solid #272d30;
+}
+#monBass::-moz-range-thumb {
+  background: #fff;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 3px solid #272d30;
+}
+#middle {
+  font-size: 12px;
+  padding: 6px 10px;
+  background: #2b3033;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+.taps {
+  grid-template-columns: 1fr 1fr;
+  background: #252b2e;
+}
+.taps button {
+  font-size: 15px;
+}
+.taps button[aria-pressed="true"] {
+  background: var(--b);
+}
+#tapInfo {
+  min-height: 3.1em;
+  font-size: 14px;
+}
+#compareStatus {
+  margin: 12px 0 0;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  color: var(--muted);
+}
+#compareStatus.bad {
+  color: #ffae9c;
+}
+.link {
+  padding: 6px 0;
+  color: var(--b);
+  font-size: 13px;
+}
+@media (max-width: 430px) {
+  .balanceScreen .legend {
+    gap: 4px;
+  }
+  .balanceScreen .buttons > * {
+    padding: 10px;
+    font-size: 13px;
+  }
+  #middle {
+    padding: 7px;
+  }
+  .taps button {
+    font-size: 13px;
+  }
+}

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { readImage, experiment, MAX_FILE } from "./patch.mjs";
 import { profiles } from "./profiles.mjs";
+import { calibration, previewBus } from "./audition.mjs";
 
 const $ = (id) => document.getElementById(id);
 const label = (i) => (i < 6 ? "A" : "B") + ((i % 6) + 1);
@@ -129,7 +130,13 @@ function save(kind) {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
   a.download =
-    "MP300-" + report.base + "-" + report.layout + "-unpacked." + kind;
+    "MP300-" +
+    report.base +
+    "-" +
+    report.layout +
+    (report.monitor_controls ? "-v2" : "") +
+    "-unpacked." +
+    kind;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 30000);
 }
@@ -186,6 +193,25 @@ function stop() {
   main = send = null;
   $("play").textContent = "Слушать";
 }
+async function decodeStereo(f) {
+  if (f.size > MAX_FILE) throw Error("Файл больше 32 МБ.");
+  const data = await f.arrayBuffer(),
+    header = new DataView(data);
+  if (
+    data.byteLength < 44 ||
+    header.getUint32(0) !== 0x52494646 ||
+    header.getUint32(8) !== 0x57415645 ||
+    header.getUint32(12) !== 0x666d7420 ||
+    ![1, 3, 65534].includes(header.getUint16(20, true)) ||
+    header.getUint16(22, true) !== 2 ||
+    header.getUint32(24, true) < 16000
+  )
+    throw Error("Нужен стереофайл WAV (PCM или float, от 16 кГц).");
+  ctx ??= new AudioContext();
+  const decoded = await ctx.decodeAudioData(data);
+  if (decoded.numberOfChannels !== 2) throw Error("Нужны два канала.");
+  return decoded;
+}
 $("listen").onchange = async (e) => {
   const f = e.target.files[0];
   e.target.value = "";
@@ -197,23 +223,8 @@ $("listen").onchange = async (e) => {
   $("soundStatus").classList.remove("bad");
   $("soundStatus").textContent = "Читаю запись…";
   try {
-    if (f.size > MAX_FILE) throw Error("Файл больше 32 МБ.");
-    const data = await f.arrayBuffer(),
-      header = new DataView(data);
-    if (
-      data.byteLength < 44 ||
-      header.getUint32(0) !== 0x52494646 ||
-      header.getUint32(8) !== 0x57415645 ||
-      header.getUint32(12) !== 0x666d7420 ||
-      ![1, 3, 65534].includes(header.getUint16(20, true)) ||
-      header.getUint16(22, true) !== 2 ||
-      header.getUint32(24, true) < 16000
-    )
-      throw Error("Нужен стереофайл WAV (PCM или float, от 16 кГц).");
-    ctx ??= new AudioContext();
-    const decoded = await ctx.decodeAudioData(data);
+    const decoded = await decodeStereo(f);
     if (ticket !== audioRev) return;
-    if (decoded.numberOfChannels !== 2) throw Error("Нужны два канала.");
     track = decoded;
     $("play").disabled = false;
     $("soundStatus").textContent =
@@ -251,16 +262,143 @@ $("play").onclick = async () => {
   source.start();
   $("play").textContent = "Стоп";
 };
+// SEND L/R is a different experiment from the independent PHONES sketch.
+let preview = null,
+  userTrack = null,
+  desk = false,
+  take = 0,
+  loading = false;
+function resetAudition() {
+  ++take;
+  if (preview) {
+    const { player, bus } = preview;
+    player.onended = null;
+    player.stop();
+    bus.disconnect();
+    preview = null;
+  }
+  $("comparePlay").textContent = "Слушать";
+}
+function balance() {
+  const n = Number($("monBass").value);
+  $("bassValue").textContent = String(n);
+  $("gSplit").textContent = "Гитара " + (100 - n) + "%";
+  $("bSplit").textContent = "Бас " + n + "%";
+  $("monBass").setAttribute(
+    "aria-valuetext",
+    "Бас " + n + "%, гитара " + (100 - n) + "%",
+  );
+
+  preview?.bus.balance(n);
+}
+$("monBass").oninput = balance;
+$("middle").onclick = () => {
+  $("monBass").value = 50;
+  balance();
+};
+balance();
+function tap(value) {
+  desk = value;
+  $("monitorTap").setAttribute("aria-pressed", String(!desk));
+  $("deskTap").setAttribute("aria-pressed", String(desk));
+  $("tapInfo").textContent = desk
+    ? "Бас слева, гитара справа. Mon Bass здесь ничего не меняет."
+    : "В обоих ушах общий микс. Меняй долю баса во время прослушивания.";
+  preview?.bus.desk(desk);
+}
+$("monitorTap").onclick = () => tap(false);
+$("deskTap").onclick = () => tap(true);
+tap(false);
+function soundInfo(msg, bad = false) {
+  $("compareStatus").textContent = msg;
+  $("compareStatus").classList.toggle("bad", bad);
+}
+let recordingId = 0;
+$("recording").onchange = async (e) => {
+  const f = e.target.files[0];
+  e.target.value = "";
+  if (!f) return;
+  const id = ++recordingId;
+  resetAudition();
+  userTrack = null;
+  $("useTones").hidden = true;
+  loading = true;
+  $("comparePlay").disabled = true;
+  soundInfo("Читаю запись…");
+  try {
+    const decoded = await decodeStereo(f);
+    if (id !== recordingId) return;
+    userTrack = decoded;
+    $("useTones").hidden = false;
+    soundInfo(f.name + " · " + decoded.duration.toFixed(1) + " с");
+  } catch (err) {
+    if (id === recordingId)
+      soundInfo(err.message + " Доступны тестовые тоны.", true);
+  } finally {
+    if (id === recordingId) {
+      loading = false;
+      $("comparePlay").disabled = false;
+    }
+  }
+};
+$("useTones").onclick = () => {
+  resetAudition();
+  userTrack = null;
+  soundInfo("Тестовые тоны 110 и 440 Гц · 8 с");
+  $("useTones").hidden = true;
+};
+$("comparePlay").onclick = async () => {
+  if (preview) return resetAudition();
+  if (loading) return;
+  const id = ++take;
+  try {
+    ctx ??= new AudioContext();
+    await ctx.resume();
+    if (id !== take || !sendMode || loading) return;
+    const player = ctx.createBufferSource();
+    player.buffer = userTrack ?? calibration(ctx);
+    const bus = previewBus(ctx, player, Number($("monBass").value), desk);
+    bus.output.connect(ctx.destination);
+    player.onended = () => {
+      if (id === take) {
+        bus.disconnect();
+        preview = null;
+        $("comparePlay").textContent = "Слушать";
+      }
+    };
+    player.start();
+    preview = { player, bus };
+    $("comparePlay").textContent = "Стоп";
+  } catch (err) {
+    if (id === take)
+      soundInfo("Не удалось запустить звук. " + err.message, true);
+  }
+};
+window.addEventListener("pagehide", resetAudition);
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) {
+    resetAudition();
+    stop();
+  }
+});
 function setTab(hash) {
   const audio = hash === "#phones";
   const split = hash === "#send";
   if (!audio) stop();
+  if (!split) resetAudition();
+  $("testResults").href =
+    "https://github.com/myldy20/AMP2FRMWR/blob/main/lab/" +
+    (split ? "ports" : "results") +
+    ".json";
   $("audio").hidden = !audio;
   $("route").hidden = audio;
   $("parallelInfo").hidden = $("parallelCaution").hidden = split;
-  $("sendInfo").hidden = $("sendCaution").hidden = !split;
+  $("sendInfo").hidden =
+    $("sendGuide").hidden =
+    $("sendCaution").hidden =
+      !split;
   $("patchTitle").textContent = split
-    ? "Патч SEND L/R · IPS"
+    ? "Патч SEND L/R v2 · IPS"
     : "Собрать патч IPS";
   $("routeTab").setAttribute("aria-pressed", String(!audio && !split));
   $("audioTab").setAttribute("aria-pressed", String(audio));

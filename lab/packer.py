@@ -27,7 +27,7 @@ def unpack_code(image, start, stop):
     pc = start
     while pc < stop:
         head = parcel(image, pc)
-        if head == 1 or head >> 12 in (9, 12):
+        if head in (1, 0xABE) or head >> 12 in (9, 12):
             size, ins = 2, head
         elif (
             head in (0x083F, 0x0F81)
@@ -67,6 +67,8 @@ def execute(
     zero = False
     steps = 0
     pending = None
+    return_pc = None
+    above = False
 
     def transfer(index, reg, write):
         pointer = 16 + index
@@ -121,19 +123,28 @@ def execute(
         elif ins in (0x140200200000, 0x142200200000):
             check(ops[after][0] == 1, "Missing mode latency NOP")
             simd = h == 0x1402
-        elif h in (0x0710, 0x0700, 0x0720, 0x073E):
+        elif h == 0xABE:
+            check(
+                return_pc is not None and not simd and loop_end is None,
+                "Bad local return",
+            )
+            nxt, return_pc = return_pc, None
+        elif h in (0x0710, 0x0700, 0x0720, 0x0724, 0x073E, 0x07BE):
             disp = ins & 0xFFFFFF
             if disp & 0x800000:
                 disp -= 0x1000000
-            if h == 0x073E or (not zero if h == 0x0720 else zero):
+            if h == 0x07BE:
+                check(return_pc is None and not simd and pending is None, "Nested CALL")
+                return_pc = after
+            if h in (0x073E, 0x7BE) or (
+                above if h == 0x724 else (not zero if h == 0x0720 else zero)
+            ):
                 dest = pc + 2 * disp
                 if ins & 0x4000000:
                     check(pending is None, "Nested delay slots")
                     pending = (3, dest)
                 else:
                     nxt = dest
-        elif ins == 0x083F283F:
-            nxt = 0x897128 + 2 * (regs[28] - 0x800000)
         elif simd:
             if h == 0x0C00:
                 check(loop_end is None, "Nested loop")
@@ -172,12 +183,23 @@ def execute(
             regs[h & 15] = ram[ins & 0xFFFFFFFF]
         elif h == 0xF81:
             regs[1] = ins & 65535
-        elif h == 0xC121:
-            regs[2] = (regs[2] - regs[1]) & 0xFFFFFFFF
-        elif h == 0xCD02:
-            regs[0] |= regs[2]
-        elif h == 0xC200:
+        elif h in (0xC101, 0xC121, 0xC13A):
+            d = h >> 4 & 15
+            regs[d] = (regs[d] - regs[h & 15]) & 0xFFFFFFFF
+            zero = regs[d] == 0
+        elif h in (0xCD02, 0xCD03):
+            regs[0] |= regs[h & 15]
             zero = regs[0] == 0
+        elif ins == 0x0180B091:
+            above = regs[9] > regs[1]  # COMPU on bit patterns
+            zero = regs[9] == regs[1]
+        elif h in (0xC803, 0xC813):
+            d = h >> 4 & 15
+            regs[d] = f32(regs[d] + regs[3])
+        elif h == 0xC9A9:
+            regs[10] = f32(as_float(regs[10]) - regs[9])
+        elif h == 0xCF9F:
+            regs[9] = f32(as_float(regs[9]) * regs[15])
         elif h in (0xC00, 0xD0E):
             check(loop_end is None, "Nested loop")
             left = regs[14] if h == 0xD0E else (ins >> 24) & 255
@@ -232,7 +254,11 @@ def execute(
                 nxt = dest
         pc = nxt
     check(
-        not simd and loop_end is None and not pending and allowed <= ram.keys(),
+        not simd
+        and loop_end is None
+        and not pending
+        and return_pc is None
+        and allowed <= ram.keys(),
         "Incomplete TX",
     )
     return [[ram[p + k * 4] for k in range(128)] for p in outputs], steps

@@ -83,43 +83,72 @@
             </details>
           </article>
           <article id="sendInfo" hidden>
-            <h2>Два канала в пульт</h2>
+            <h2>Баланс в наушниках и MAIN</h2>
             <p class="muted">
-              Модель для стереопосыла с разветвителем TRS → 2 × TS. В пульт
-              уходят два моносигнала. В наушниках и на обоих выходах MAIN звучит
-              общий микс.
+              Послушай оба выхода на одном сигнале. В пульте бас и гитара
+              сохраняют свои уровни.
             </p>
-            <div class="serial feeds">
-              <div class="leg">
-                <span>SEND L</span><b>Бас</b><strong>Tip</strong>
+            <div class="screen balanceScreen">
+              <div class="row">
+                <label for="monBass">Mon Bass</label>
+                <output for="monBass" id="bassValue">50</output>
               </div>
-              <div class="leg">
-                <span>SEND R</span><b>Гитара</b><strong>Ring</strong>
+              <input
+                id="monBass"
+                type="range"
+                min="0"
+                max="100"
+                step="1"
+                value="50"
+              />
+              <div class="row legend">
+                <span class="a" id="gSplit">Гитара 50%</span>
+                <button id="middle" aria-label="Установить равный баланс">
+                  50 / 50
+                </button>
+                <span class="b" id="bSplit">Бас 50%</span>
               </div>
-              <div class="bridge">
-                MAIN + PHONES · гитара в стерео, бас по центру
+              <div
+                class="segments taps"
+                role="group"
+                aria-label="Какой выход слушать"
+              >
+                <button id="monitorTap" aria-pressed="true">Монитор</button>
+                <button id="deskTap" aria-pressed="false">Пульт L/R</button>
               </div>
+              <p id="tapInfo" class="muted"></p>
+              <div class="buttons">
+                <button class="primary" id="comparePlay">Слушать</button>
+                <label class="secondary file"
+                  >Свой WAV<input
+                    id="recording"
+                    type="file"
+                    accept=".wav,audio/wav"
+                /></label>
+              </div>
+              <p id="compareStatus" role="status">
+                Тестовые тоны 110 и 440 Гц · 8 с
+              </p>
+              <button class="link" id="useTones" hidden>
+                Вернуть тестовые тоны
+              </button>
             </div>
-            <p>
-              <b>Serial</b> · Бас проходит A1–A3. В A4 нужен включённый FX Loop,
-              Mono L и Mix 100. Гитара входит в RTN L и проходит A5–B6. Выход B
-              направлен в Output.
-            </p>
-            <p class="note">
-              В модели маршрут включается автоматически. При смене Mix со 100
-              на 99 гитара может пропасть из SEND R. Выключателя в меню нет.
+            <p class="muted">
+              В стереозаписи до 32 МБ слева нужен бас, справа гитара. Ползунок
+              управляет прослушиванием в браузере. В патче баланс меняется
+              внутри FX Loop.
             </p>
             <details>
               <summary>Что проверено в эмуляторе</summary>
               <p>
-                Проверили упаковку звука перед передачей в аудиопорт на 448
-                одиночных импульсах. С командами 99 заводских пресетов выходные
-                данные теста совпали со штатными.
+                Проверили 451 блок на каждом положении Mon Bass от 0 до 100.
+                Данные SEND L/R совпали побитно. Уровни монитора совпали с
+                расчётом.
               </p>
               <p>
-                У Stomp нашли три передатчика. Для четвёртого буфера нашли
-                передатчик только у Stage. Пока неизвестно, когда педаль выбирает
-                исследованный участок кода и можно ли отделить PHONES от MAIN.
+                Штатные функции ARM прочитали шесть параметров и подготовили их
+                подписи. На педали ещё нужно проверить экран, реальную обработку
+                и выходы.
               </p>
               <a
                 href="https://github.com/myldy20/AMP2FRMWR/blob/main/docs/ports.md"
@@ -129,6 +158,29 @@
           </article>
           <article>
             <h2 id="patchTitle">Собрать патч IPS</h2>
+            <div id="sendGuide" hidden>
+              <div class="serial feeds">
+                <div class="leg">
+                  <span>SEND L</span><b>Бас</b><strong>Tip</strong>
+                </div>
+                <div class="leg">
+                  <span>SEND R</span><b>Гитара моно</b><strong>Ring</strong>
+                </div>
+                <div class="bridge">
+                  MAIN + PHONES · стереогитара и бас по центру
+                </div>
+              </div>
+              <p>
+                <b>Serial</b> · Бас проходит A1–A3. Гитара входит в RETURN L и
+                проходит A5–B6. Выход B направлен в Output. В пульт идут две
+                линии с SEND через TRS → 2 × TS.
+              </p>
+              <p>
+                <b>A4 · FX Loop</b> · Mono (L), Mix 100. Включи
+                <b>SEND L/R</b> и крути <b>Mon Bass</b>. По умолчанию в новом
+                блоке установлены Off и 50.
+              </p>
+            </div>
             <p class="muted">
               Выбери оригинальный
               <a
@@ -170,9 +222,9 @@
               </p>
               <p id="sendCaution" hidden>
                 Только IPS для распакованного образа. На педали не проверено. Не
-                загружай его в Ampero II Setup. Смена пресета может изменить
-                сигналы в пульте. Оба канала SEND заняты, замыкать их на RETURN
-                нельзя.
+                загружай его в Ampero II Setup. При смене пресета, отключении
+                петли или изменении Mix гитара может пропасть из SEND R. Не
+                соединяй SEND с RETURN.
               </p>
             </div>
           </article>
@@ -203,9 +255,9 @@
             <div class="warning">
               <b>Это макет меню</b>
               <p>
-                На Stomp у PHONES и MAIN общий источник. Отдельной линии до
-                наушников пока не нашли. Для общего микса проверили в эмуляторе
-                <a href="#send">другую схему с SEND L/R</a>.
+                Для отдельной регулировки баланса баса и гитары в общем миксе
+                MAIN и наушников перейди в <a href="#send">SEND L/R</a>. Здесь
+                показана исходная идея отдельного канала наушников.
               </p>
             </div>
           </article>
@@ -246,7 +298,7 @@
             <p class="muted">
               Для прослушивания выбери стереозапись. Левый канал играет роль
               SEND, правый — MAIN. Включи PHONES MIX, чтобы услышать оба
-              инструмента по центру. Положение 0 дБ соответствует равным долям в
+              инструмента по центру. Положение 0 дБ соответствует Mon Bass 50 в
               эксперименте SEND L/R. Регулятор меняет только звук в браузере.
             </p>
             <div class="buttons">
@@ -268,7 +320,9 @@
     </main>
     <footer class="wrap row">
       <span>Независимый проект · GPLv3</span
-      ><a href="https://github.com/myldy20/AMP2FRMWR/blob/main/lab/results.json"
+      ><a
+        id="testResults"
+        href="https://github.com/myldy20/AMP2FRMWR/blob/main/lab/results.json"
         >Результаты тестов ↗</a
       >
     </footer>

@@ -14,6 +14,7 @@ from unicorn.arm_const import (
     UC_ARM_REG_PC,
     UC_ARM_REG_R0,
     UC_ARM_REG_SP,
+    UC_CPU_ARM_CORTEX_A15,
     UC_CPU_ARM_CORTEX_M7,
 )
 
@@ -188,10 +189,15 @@ def trace_ir(u, io):
 
 
 class Controller:
-    def __init__(self, image):
+    def __init__(self, image, *, ui_float64=False):
         self.image = image
-        u = self.u = Uc(UC_ARCH_ARM, UC_MODE_THUMB | UC_MODE_MCLASS)
-        u.ctl_set_cpu_model(UC_CPU_ARM_CORTEX_M7)
+        # Unicorn's M7 rejects the UI formatter's VCVT.F64.F32. Only the
+        # isolated string-formatting test opts into a Thumb + VFP-DP model.
+        mode = UC_MODE_THUMB if ui_float64 else UC_MODE_THUMB | UC_MODE_MCLASS
+        u = self.u = Uc(UC_ARCH_ARM, mode)
+        u.ctl_set_cpu_model(
+            UC_CPU_ARM_CORTEX_A15 if ui_float64 else UC_CPU_ARM_CORTEX_M7
+        )
         for addr, length in (
             (0, 0x80000),
             (0x20000000, 0x80000),

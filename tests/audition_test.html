@@ -1,0 +1,71 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<html lang="ru">
+  <meta charset="utf-8" />
+  <title>AMP2FRMWR · проверка Web Audio</title>
+  <pre id="result">Проверяю 101 положение на двух выходах…</pre>
+  <script type="module">
+    import { previewBus } from "../web/audition.mjs";
+
+    const status = document.getElementById("result");
+    const frames = 1024;
+    const sr = 48000;
+    const settled = 512; // longer than the 8 ms gain ramp
+    let peak = 0;
+    async function compare(level, desk, switchBus) {
+      const ctx = new OfflineAudioContext(2, frames, sr);
+      const buffer = ctx.createBuffer(2, frames, sr);
+      buffer.getChannelData(0).fill(0.75);
+      buffer.getChannelData(1).fill(-0.25);
+      const source = ctx.createBufferSource();
+      source.buffer = buffer;
+      const bus = previewBus(
+        ctx,
+        source,
+        100 - level,
+        switchBus ? !desk : desk,
+      );
+      bus.output.connect(ctx.destination);
+      bus.balance(level);
+      if (switchBus) bus.desk(desk);
+      source.start();
+      const out = await ctx.startRendering();
+      bus.disconnect();
+      for (let ch = 0; ch < 2; ch++) {
+        const samples = out.getChannelData(ch);
+        const target = desk
+          ? ch === 0
+            ? 0.15
+            : -0.05
+          : 0.2 * (level / 100 - 0.25);
+        // For the direct tap, check the entire ramp including the first sample.
+        for (let i = desk && !switchBus ? 0 : settled; i < frames; i++) {
+          const error = Math.abs(samples[i] - target);
+          if (!(error <= 1e-6))
+            throw Error(
+              JSON.stringify({
+                level,
+                desk,
+                switchBus,
+                ch,
+                i,
+                target,
+                actual: samples[i],
+              }),
+            );
+          peak = Math.max(peak, error);
+        }
+      }
+    }
+    try {
+      for (let level = 0; level <= 100; level++)
+        for (const desk of [false, true]) await compare(level, desk, false);
+      for (const desk of [false, true])
+        for (const level of [0, 35, 50, 100]) await compare(level, desk, true);
+      status.textContent = "OK · 210 проверок. Максимальная ошибка " + peak;
+    } catch (e) {
+      status.textContent = "Ошибка · " + e.message;
+      throw e;
+    }
+  </script>
+</html>

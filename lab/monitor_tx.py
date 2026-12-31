@@ -3,7 +3,8 @@
 
 Route two mono sources on SEND, keep stereo guitar in the local
 monitor. Assumes the exact Serial preset and 64-word input block in ports.py.
-No firmware file writer, settings menu, gain compensation or ramp.
+Parameter 5 enables SEND L/R, parameter 6 is the percentage of bass.
+No firmware file writer, gain compensation or ramp.
 """
 
 import struct
@@ -28,10 +29,6 @@ def load(index, reg):
 
 def store(reg):
     return op(0x95B0 | reg)  # DM(I2,M6) = Rn
-
-
-def add(dst, x, y):
-    return op(0x188, 0x1000 | dst << 8 | x << 4 | y)
 
 
 def mul(dst, y):
@@ -59,39 +56,45 @@ def stereo_loop():
     block += clip(1, 11) + mul(0, 13) + mul(1, 13) + convert(0) + convert(1)
     block += op(0x783E, 0x00BF)  # R1 <-> S0
     block += op(0x64FE, 0x103F, 0x64FE, 0x10BF)  # two dual stores at I2
-    return loop(32, block, 4) + op(0x83F, 0x283F)  # jump (M13,I12)
+    return loop(32, block, 4)
 
 
-def matches():
-    """OR the differences. Only the exact selector tuple yields zero."""
-    mask = op(0x1000) + enc32(0x25C838)  # Mono L (float bits zero)
-    for address, expected in (
-        (0x25C828, 0x00010003),  # position 3, enabled
-        (0x25C82C, 14),  # FX Loop
-        (0x25CC8C, 5),  # B receives chain A
-        (0x25C844, 0x42C80000),  # Mix 100
-        (0x25CC94, 2),  # A -> B
-        (0x25CCA0, 0),  # B -> output
-    ):
+def read_loop():
+    """R0 accumulates mismatches. R9 is an unsigned float bit pattern."""
+    mask = imm(20, 0x25C828) + imm(1, 0x10003)
+    mask += load(4, 0) + load(4, 2)  # A4 enabled and module ID
+    mask += op(0xC101, 0xF81, 14, 0xC121, 0xCD02)
+    mask += load(4, 2) * 3 + op(0xCD02)  # skip two words, Mono L == 0
+    mask += load(4, 2) * 3  # skip Send and Return levels, read Mix
+    mask += load(4, 3) + load(4, 9)  # SEND L/R and Mon Bass
+    mask += imm(1, 0x42C80000) + op(0xC121, 0xCD02)  # Mix == 100
+    # COMPU(R9,R1) rejects negatives, >100, infinities and NaNs.
+    return mask + op(0x180, 0xB091)
+
+
+def guard():
+    # Exact +1.0f opts in. Keep the same 1.0 in F10 for the complement.
+    mask = imm(10, 0x3F800000) + op(0xC13A, 0xCD03)
+    for address, expected in ((0x25CC8C, 5), (0x25CC94, 2), (0x25CCA0, 0)):
         mask += op(0x1002) + enc32(address)
         if expected:
-            mask += (
-                op(0xF81, expected) if expected < 32768 else imm(1, expected)
-            ) + op(0xC121)  # R2 -= R1
-        mask += op(0xCD02)  # R0 |= R2
-    return mask + op(0xC200)  # PASS R0, test AZ
+            mask += op(0xF81, expected, 0xC121)
+        mask += op(0xCD02)  # OR updates AZ
+    return mask
 
 
 def monitor_loop():
     block = load(0, 0) + load(0, 1)
-    block += op(0x53BE, 0x0108, 0x1401)  # F4 = G_L + G_R, R2 = bass
-    block += op(0x53BE, 0x0408, 0x1002)  # F0 = G_L + bass, consume unused SEND R
-    block += add(1, 1, 2)
+    # Preserve L+R for the desk BEFORE scaling either channel.
+    block += op(0x53BE, 0x0108, 0x1401)  # F4 = GL + GR, R2 = B
+    block += op(0x53BE, 0x0413, 0x0329)  # F3 = B * w, discard SEND R in R8
+    block += mul(0, 10) + mul(1, 10)  # scale L and R by 1-w
+    block += op(0xC803, 0xC813)  # add F3 to both
     for r in (0, 2, 1, 4):
-        block += clip(r, 11 if r == 2 else 14)
+        block += clip(r, 14 if r == 4 else 11)
     for r in (0, 2, 1, 4):
-        block += mul(r, 13 if r == 2 else 12)
-    # DM writes use the previous contents, in parallel with TRUNC.
+        block += mul(r, 12 if r == 4 else 13)
+    # DM writes take their inputs before the parallel TRUNC executes.
     block += convert(0)
     for out, following in ((0, 2), (2, 1), (1, 4)):
         block += op(0x55BE, 0x800C | out << 7, 0xD000 | following * 0x110)
@@ -107,44 +110,38 @@ def program():
         refs.append((len(code), label, instruction))
         code.extend(bytes(6))
 
-    # Clip and scale on both elements. For a sum, double the clip
-    # and halve the multiplier to reserve equal headroom for both parts.
-    simd_on = op(0x1402, 0x20, 0, 1)
-    simd_off = op(0x1422, 0x20, 0, 1)
-    code += simd_on + imm(11, 0x40A0FEEF) + imm(13, 0x4DCB887E) + simd_off
+    # One local CALL at a time, balanced with RTS. Process TX1-3 first.
+    # The shared packer leaves F11/F13 (clip/scale) ready for TX0.
+    code += imm(18, 0x25C0A8) + imm(16, 0x2C5788) + imm(17, 0x2C5888)
+    branch("pack", 0x7BE)
+    code += op(0x713E, 0x883F) + imm(17, 0x2C5A88)  # I0 = I1 after 64 words
+    branch("pack", 0x7BE)
+    code += imm(16, 0x2C5388) + op(0x713E, 0x08BF)  # I1 = I0
+    branch("pack", 0x7BE)
+
     code += imm(16, 0x2C5288) + imm(17, 0x2C5488) + imm(18, 0x25BEA8)
-    code += matches()
+    code += read_loop()
+    branch("normal", 0x724)  # IF GT (raw value outside [0,100])
+    code += guard()
     branch("normal", 0x720)  # IF NE
+    # F9 = Mon Bass * 0.01f. F10 = 1.0f - F9.
+    code += imm(15, 0x3C23D70A) + op(0xCF9F, 0xC9A9)
+    # The unweighted guitar sum needs twice the limit and half the scale.
     code += imm(14, 0x4120FEEF) + imm(12, 0x4D4B887E) + monitor_loop()
-    code += simd_on
-    branch("first")
-    labels["normal"] = len(code)
-    code += simd_on
-    branch("first", 0xF1C)  # I12 = return PC
-    branch("pack")
-    # I2 advances exactly 512 bytes per call, including TX0 on either path.
-    for label, src, alt, continuation in (
-        ("first", 0x2C5788, 0x2C5888, "second"),
-        ("second", 0x2C5988, 0x2C5A88, "mirror"),
-        ("mirror", 0x2C5388, 0x2C5388, "done"),
-    ):
-        labels[label] = len(code)
-        code += imm(16, src) + imm(17, alt)
-        branch(continuation, 0xF1C)
-        if label != "mirror":
-            branch("pack")
-    labels["pack"] = len(code)
-    code += stereo_loop()
-    labels["done"] = len(code)
-    code += simd_off
-    labels["return"] = RETURN - ENTRY
     branch("return")
+    # Separate adjacent branches with two 16-bit parcels.
+    code += op(1, 1)
+    labels["normal"] = len(code)
+    branch("pack", 0x7BE)
+    code += op(1, 1)
+    branch("return")
+    labels["pack"] = len(code)
+    code += op(0x1402, 0x20, 0, 1)  # enable SIMD, NOP
+    code += imm(11, 0x40A0FEEF) + imm(13, 0x4DCB887E) + stereo_loop()
+    code += op(0x1422, 0x20, 0, 1, 0xABE)  # disable SIMD, NOP, RTS
+    labels["return"] = RETURN - ENTRY
     for at, label, ins in refs:
-        target = labels[label]
-        if ins == 0xF1C:
-            arg = 0x800000 + (ENTRY + target - 0x897128) // 2
-        else:
-            arg = ((target - at) // 2) & 0xFFFFFF
+        arg = ((labels[label] - at) // 2) & 0xFFFFFF
         code[at : at + 6] = op(ins) + enc32(arg)
-    check(0 < len(code) <= STOP - ENTRY, f"Packer does not fit: {len(code)}")
+    check(len(code) == STOP - ENTRY, f"Packer size mismatch: {len(code)}")
     return bytes(code)
