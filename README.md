@@ -2,7 +2,7 @@
 
 Лаборатория маршрутизации **Hotone Ampero II Stomp (MP-300)**. Цель — оставить родные усилители и пользовательские импульсы, перераспределив 12 ячеек между двумя трактами.
 
-[Патчер в браузере](https://myldy20.github.io/AMP2FRMWR/) · [Как устроена проверка](docs/analysis.md) · [Данные прогона](lab/results.json) · [GPL-3.0-only](LICENSE)
+[Патчер в браузере](https://myldy20.github.io/AMP2FRMWR/) · [Послушать PHONES MIX](https://myldy20.github.io/AMP2FRMWR/#phones) · [Как устроена проверка](docs/analysis.md) · [Данные прогона](lab/results.json) · [GPL-3.0-only](LICENSE)
 
 **Исследовательская версия.** На педали не проверялась. Здесь нет образа для установки. Патчер работает локально и выдаёт исследовательскую разницу IPS для **распакованного** образа. IPS нельзя подавать в Ampero II Setup или применять к контейнеру BIN.
 
@@ -30,10 +30,14 @@ python lab/run.py /path/to/stock.zip --json local-run.json
 
 ```sh
 python lab/run.py /path/to/stock.zip /path/to/dub11.bin --builder /path/to/builder --json comparison.json
+python lab/outputs.py /path/to/stock.zip /path/to/dub11.bin
+node tests/patch_test.mjs /path/to/stock.zip /path/to/dub11.bin
 cc -std=c11 -O2 -Wall -Wextra -Werror tests/phones_test.c -lm -o /tmp/phones-test
 /tmp/phones-test
 python3 -m http.server 8080 --directory web
 ```
+
+Для повторного создания таблицы веб-патчера из локальных образов используется `python lab/web_profiles.py /path/to/stock.zip /path/to/dub11.bin`. Сначала сверьте вывод с `web/profiles.mjs`. Тест браузерной логики без аргументов проверяет формат. С указанными двумя образами он применяет все шесть вариантов IPS в памяти и сверяет результаты с контрольными суммами.
 
 Проверки не подключаются к педали. Приложение работает по HTTPS или на localhost. Страницы и тесты могут меняться по мере проверки гипотез. Сообщая о результате, указывайте модель, версию, схему подключения и наблюдаемый сигнал. Не прикладывайте закрытые прошивки, чужие IR или личные пресеты.
 
