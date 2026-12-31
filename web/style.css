@@ -482,3 +482,24 @@ footer.wrap {
     font-size: 14px;
   }
 }
+
+.feeds .leg {
+  grid-template-columns: 1.2fr 2fr 1fr;
+}
+.feeds .leg + .leg {
+  border-top: 1px solid var(--line);
+  color: var(--a);
+}
+.feeds .bridge {
+  border-bottom: 0;
+  padding-inline: 10px;
+}
+@media (max-width: 470px) {
+  nav {
+    gap: 8px;
+    justify-content: space-between;
+  }
+  nav button {
+    font-size: 14px;
+  }
+}

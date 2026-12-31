@@ -4,6 +4,10 @@ import { experiment, readImage, sha, decode } from "../web/patch.mjs";
 import { profiles } from "../web/profiles.mjs";
 assert.equal(Object.keys(profiles).length, 2);
 for (const base of Object.values(profiles)) {
+  assert.equal(base.send.code.length, 64);
+  assert.ok(base.send.changes.length > 0 && base.send.changes.length <= 390);
+  for (const [at] of base.send.changes)
+    assert.ok(at >= 0xa7eaec && at < 0xa7ec72);
   for (const w of [7, 8, 9]) {
     const p = base.layouts[w];
     assert.equal(p.changes.length, w === 7 ? 31 : 37);
@@ -23,7 +27,7 @@ for (const path of process.argv.slice(2)) {
   const src = await readImage(input);
   const profile = profiles[src.original];
   const pre = await sha(src.image);
-  for (const n of [7, 8, 9]) {
+  for (const n of [7, 8, 9, "send"]) {
     const { ips, report } = await experiment(src, n);
     assert.equal(report.hardware_tested, false);
     assert.equal(report.flashable, false);
@@ -36,11 +40,19 @@ for (const path of process.argv.slice(2)) {
       assert.equal(dv.getUint16(pos + 3), 1);
       check[dv.getUint32(pos) >>> 8] = ips[pos + 5];
     }
-    assert.equal(await sha(check), profile.layouts[n].hash);
+    const plan = n === "send" ? profile.send : profile.layouts[n];
+    assert.equal(await sha(check), plan.hash);
+    if (n === "send") {
+      assert.equal(report.layout, "SEND-LR");
+      assert.equal(report.independent_phones, false);
+      assert.equal(await sha(check.slice(0xa7eaec, 0xa7ec72)), plan.code);
+      assert.deepEqual(report.expected_send, ["bass", "mono guitar"]);
+    }
     console.log(profile.base, n, ips.length, report.changed_bytes);
   }
   await assert.rejects(experiment(src, 6));
   src.image[15] ^= 1;
   await assert.rejects(experiment(src, 8));
+  await assert.rejects(experiment(src, "send"));
 }
 console.log("Browser logic tests passed");

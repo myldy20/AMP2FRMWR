@@ -1,0 +1,221 @@
+{
+  "scope": "Host execution of dispatch case 1 only. Static DMA and pin lookup. No board or analog test.",
+  "serial": {
+    "ARM_serial_output_ids": [
+      2,
+      0
+    ],
+    "ARM_packet": "b98ff764a2c380de338387fed93d53d93efa0b0cba3208148656edc3617f641c",
+    "B_output_store_buffers": [
+      "0x2c5288",
+      "0x2c5388"
+    ],
+    "B_output_checked_statically": true
+  },
+  "stock": {
+    "single_impulses": 448,
+    "blocks": 451,
+    "words_compared": 230912,
+    "instructions_per_block": 1375,
+    "output_path": [
+      {
+        "buffer": "0x25bea8",
+        "tx_pointer": "0x2c47d4",
+        "banks": [
+          "0x25a158",
+          "0x25a358"
+        ],
+        "sport": 0,
+        "dai0_pins": [
+          1,
+          4
+        ],
+        "dma_init": "0xa76948",
+        "sport_init": "0xa769a4",
+        "source_lanes": [
+          "0x2c5288",
+          "0x2c5488"
+        ]
+      },
+      {
+        "buffer": "0x25c0a8",
+        "tx_pointer": "0x2c47d8",
+        "banks": [
+          "0x25a958",
+          "0x25ab58"
+        ],
+        "sport": 1,
+        "dai0_pins": [
+          6,
+          9
+        ],
+        "dma_init": "0xa76b78",
+        "sport_init": "0xa76bd4",
+        "source_lanes": [
+          "0x2c5788",
+          "0x2c5888"
+        ]
+      },
+      {
+        "buffer": "0x25c2a8",
+        "tx_pointer": "0x2c47dc",
+        "banks": [
+          "0x25b158",
+          "0x25b358"
+        ],
+        "sport": 2,
+        "dai0_pins": [
+          5,
+          11
+        ],
+        "dma_init": "0xa76d96",
+        "sport_init": "0xa76df2",
+        "source_lanes": [
+          "0x2c5988",
+          "0x2c5a88"
+        ]
+      },
+      {
+        "buffer": "0x25c4a8",
+        "tx_pointer": "0x2c47e0",
+        "banks": [
+          "0x25b958",
+          "0x25bb58"
+        ],
+        "sport": null,
+        "dai0_pins": [],
+        "source_lanes": [
+          "0x2c5388",
+          "0x2c5388"
+        ]
+      }
+    ],
+    "packer_sha256": "f857e61a9c5fa0a52b0d03e006e5352940345836439540ee9954db0e974d7d82",
+    "pack_offset": "0xa7eaec"
+  },
+  "monitor": {
+    "single_impulses": 448,
+    "blocks": 451,
+    "words_compared": 230912,
+    "instructions_per_block": 1596,
+    "fallback_blocks_compared": 451,
+    "factory_output_matches": 99,
+    "negative_controls": 8,
+    "fallback_instructions": 1340,
+    "code_bytes": 390,
+    "available_bytes": 390,
+    "code_sha256": "e6e56403555268cf0e246fc5ca387494df45d47c02a70e67606552fa02bb5b34",
+    "tx0_frame": [
+      "(G_L+B)/2",
+      "B",
+      "(G_R+B)/2",
+      "(G_L+G_R)/2"
+    ],
+    "tx1_to_tx3": "unchanged against independent reference",
+    "hardware_tested": false
+  },
+  "dubshift_1.1": "same tested path and results",
+  "stage_1.7.0": {
+    "single_impulses": 448,
+    "blocks": 451,
+    "words_compared": 230912,
+    "instructions_per_block": 1375,
+    "output_path": [
+      {
+        "buffer": "0x25bf18",
+        "tx_pointer": "0x2c47e4",
+        "banks": [
+          "0x25a158",
+          "0x25a358"
+        ],
+        "sport": 0,
+        "dai0_pins": [
+          1,
+          4
+        ],
+        "dma_init": "0xadad80",
+        "sport_init": "0xadaddc",
+        "source_lanes": [
+          "0x2c5298",
+          "0x2c5498"
+        ]
+      },
+      {
+        "buffer": "0x25c118",
+        "tx_pointer": "0x2c47e8",
+        "banks": [
+          "0x25a958",
+          "0x25ab58"
+        ],
+        "sport": 1,
+        "dai0_pins": [
+          6,
+          9
+        ],
+        "dma_init": "0xadafb0",
+        "sport_init": "0xadb00c",
+        "source_lanes": [
+          "0x2c5798",
+          "0x2c5898"
+        ]
+      },
+      {
+        "buffer": "0x25c318",
+        "tx_pointer": "0x2c47ec",
+        "banks": [
+          "0x25b158",
+          "0x25b358"
+        ],
+        "sport": 2,
+        "dai0_pins": [
+          5,
+          11
+        ],
+        "dma_init": "0xadb1ce",
+        "sport_init": "0xadb22a",
+        "source_lanes": [
+          "0x2c5998",
+          "0x2c5a98"
+        ]
+      },
+      {
+        "buffer": "0x25c518",
+        "tx_pointer": "0x2c47f0",
+        "banks": [
+          "0x25b958",
+          "0x25bb58"
+        ],
+        "sport": 3,
+        "dai0_pins": [
+          17,
+          15
+        ],
+        "dma_init": "0xadb3e8",
+        "sport_init": "0xadb444",
+        "source_lanes": [
+          "0x2c5398",
+          "0x2c5398"
+        ]
+      }
+    ],
+    "packer_sha256": "84955dae335efdcf958e2fe195e7637f46b5978d851e6ad70036ef2d196713d8",
+    "pack_offset": "0xae343a"
+  },
+  "dubshift_2.2.0": {
+    "dai0_pins": [
+      [
+        1,
+        4
+      ],
+      [
+        6,
+        9
+      ],
+      [
+        5,
+        11
+      ]
+    ],
+    "checked": "pin selectors and SPORT enables only"
+  }
+}

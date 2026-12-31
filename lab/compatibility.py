@@ -53,7 +53,7 @@ def migration(cpu, candidate, bank, n):
     }
 
 
-def monitor_probe(cpu, bank):
+def monitor_packet(cpu, bank):
     """Exercise the factory Serial path and the Stomp controller output selector."""
     # Basic Bass -> FX Loop(mono L, Send 0, Return 0, Mix 100) -> Twin chain.
     p = bytearray(topology(fixture(cpu, bank), 6, -1))
@@ -71,6 +71,11 @@ def monitor_probe(cpu, bank):
     )
     check([word(cmd, 20 + STEP * j) for j in (6, 7)] == [4, 30], "Twin and IR")
     check([short(cmd, 16 + STEP * j) for j in (6, 7)] == [4, 7], "AMP and IR groups")
+    return cmd
+
+
+def monitor_probe(cpu, bank):
+    cmd = monitor_packet(cpu, bank)
     output_ids = list(cpu.u.mem_read(0x80F9E9CC, 3))
     results = [cpu.call(0x80E014C0, i)[0] for i in range(5)]
     check(

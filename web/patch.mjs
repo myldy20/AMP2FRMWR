@@ -186,10 +186,16 @@ function ipsFromEdits(changes, size) {
 
 export async function experiment(source, width) {
   const profile = profiles[source.original],
-    plan = profile?.layouts[width];
-  if (!plan || ![7, 8, 9].includes(width)) fail("Нет такого профиля.");
+    monitor = width === "send",
+    plan = monitor ? profile?.send : profile?.layouts[width];
+  if (!plan || ![7, 8, 9, "send"].includes(width)) fail("Нет такого профиля.");
   if ((await sha(source.image)) !== profile.image)
     fail("Исходный образ изменился.");
+  if (
+    monitor &&
+    plan.changes.some(([pos]) => pos < 0xa7eaec || pos >= 0xa7ec72)
+  )
+    fail("Правка за пределами блока SHARC.");
   const ips = ipsFromEdits(plan.changes, source.image.length);
   const copy = source.image.slice();
   for (let p = 5; p < ips.length - 3; p += 6) {
@@ -197,13 +203,15 @@ export async function experiment(source, width) {
     if (copy[at] === ips[p + 5]) fail("Лишняя запись IPS.");
     copy[at] = ips[p + 5];
   }
+  if (monitor && (await sha(copy.subarray(0xa7eaec, 0xa7ec72))) !== plan.code)
+    fail("Не совпал код выходного блока SHARC.");
   const rebuilt = await sha(copy);
   if (rebuilt !== plan.hash)
     fail("Результат отличается от проверенного в лаборатории.");
   const report = {
     target: "MP-300",
     base: profile.base,
-    layout: width + "+" + (12 - width),
+    layout: monitor ? "SEND-LR" : width + "+" + (12 - width),
     source_bin_sha256: source.original,
     unpacked_input_sha256: profile.image,
     unpacked_result_sha256: rebuilt,
@@ -211,6 +219,21 @@ export async function experiment(source, width) {
     changed_bytes: plan.changes.length,
     applicable_to: "decompressed LZO1X payload only",
     phone_mix: false,
+    ...(monitor
+      ? {
+          mode: "Serial with FX Loop in A4, enabled, Mono L, Mix 100",
+          behavior: "Automatic on matching DSP fields. No menu switch.",
+          sharc_code_sha256: plan.code,
+          independent_phones: false,
+          expected_send: ["bass", "mono guitar"],
+          expected_main_and_phones: [
+            "(guitar L + bass)/2",
+            "(guitar R + bass)/2",
+          ],
+          caution:
+            "Do not return SEND to the input. No device, routing-transition or gain test.",
+        }
+      : {}),
     hardware_tested: false,
     flashable: false,
   };

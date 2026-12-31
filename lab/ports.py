@@ -1,0 +1,515 @@
+# SPDX-License-Identifier: GPL-3.0-only
+"""Trace SHARC+ output staging to SPORT descriptors in known MP-300/380 builds."""
+
+import argparse
+import json
+import struct
+import zipfile
+from dataclasses import dataclass
+from pathlib import Path
+
+import lzokay
+from compatibility import monitor_packet
+from control import Controller, check, digest, load, word
+from monitor_tx import ENTRY, RETURN, STOP, program
+from packer import execute, unpack_code
+from signal_path import enc32, parcel, places, wide
+
+STAGE_BIN = "ff2cc6c82631f031240f4aeb363e544220272e209b35cfe74db293e2bf68b256"
+STAGE_IMG = "0d64fdb9859ec9f7c548d0a21edee41c20549ea1f3ffbb8cca7b76a5eb18938c"
+ALT_BIN = "259051c075464ebe1d5e33fa7986a603a7cd63aafb947c45e11917383bf48957"
+ALT_IMG = "ebae751f1ba16c69f24fc08beb0a38122ef3f9124b3ec620d22f19264f33beab"
+
+
+@dataclass(frozen=True)
+class Map:
+    code: int
+    size: int
+    dispatch: int
+    table: int
+    pack: int
+    epilogue: int
+    main_load: int
+    fourth_usb_load: int
+    count_init: int
+    copy: int
+    setup: int
+    selector: int
+    ports: int
+    audio: int
+    tx: int
+    pointers: int
+
+    def offset(self, pc):
+        return self.code + (pc - 0x800000) * 2
+
+
+STOMP = Map(
+    0x897128,
+    0x1FB968,
+    0xA7E5A4,
+    0x4B01E0,
+    ENTRY,
+    RETURN,
+    0xA7E560,
+    0xA7E0E4,
+    0xA7F1FE,
+    0xA77568,
+    0xA7F348,
+    0xA7F2C6,
+    3,
+    0x2C5288,
+    0x25BEA8,
+    0x2C47D4,
+)
+STAGE = Map(
+    0x8FB8AC,
+    0x1FBB8C,
+    0xAE2F10,
+    0x5149CC,
+    0xAE343A,
+    0xAE33AE,
+    0xAE2ECC,
+    0xAE29CC,
+    0xAE3B70,
+    0x59CAF8,
+    0xAE3CBA,
+    0xAE3C38,
+    4,
+    0x2C5298,
+    0x25BF18,
+    0x2C47E4,
+)
+
+
+def reference(path, stage):
+    """Only accept the exact, separate comparison files. Never use as patch bases."""
+    check(path.stat().st_size < 24_000_000, "Reference too large")
+    if stage and zipfile.is_zipfile(path):
+        with zipfile.ZipFile(path) as z:
+            [entry] = [
+                e
+                for e in z.infolist()
+                if e.filename.lower().endswith(".bin") and e.file_size == 13652741
+            ]
+            data = z.read(entry)
+    else:
+        data = path.read_bytes()
+    check(digest(data) == (STAGE_BIN if stage else ALT_BIN), "Unknown comparison BIN")
+    image = lzokay.decompress(data[0x9C if stage else 0x7C :], word(data, 0x24))
+    check(digest(image) == (STAGE_IMG if stage else ALT_IMG), "Comparison image")
+    return image
+
+
+def immediate(img, off, instruction):
+    check(parcel(img, off) == instruction, f"Unexpected instruction at {off:#x}")
+    return wide(img, off + 2)
+
+
+def stores(img, info, addr):
+    return [
+        i - 2
+        for i in places(img, info.code, info.code + info.size, enc32(addr))
+        if parcel(img, i - 2) >> 8 == 0x11
+    ]
+
+
+def pin_map(img, info):
+    # Seven bits per DAI0_PINn field. Each store here is preceded by an OR
+    # and a load of that field's selector (short or long immediate).
+    routes = {}
+    for reg in range(5):
+        for store in stores(img, info, 0x310C9180 + 4 * reg):
+            r = parcel(img, store - 2) & 15
+            check(parcel(img, store - 2) == 0xCD20 + r, "Expected SRU OR")
+            if parcel(img, store - 6) == 0xF80 + r:
+                val = parcel(img, store - 4)
+            elif (
+                parcel(img, store - 8) == 0xF80 + r and parcel(img, store - 4) == 0xCC28
+            ):
+                val = parcel(img, store - 6)
+            else:
+                val = immediate(img, store - 8, 0xF00 + r)
+            [field] = [i for i in range(4) if val >> (i * 7) & 127]
+            selector = val >> (field * 7)
+            check(selector not in routes, "Repeated pin selector")
+            routes[selector] = 1 + reg * 4 + field
+    return routes
+
+
+def trace(img, info):
+    lo, hi = info.code, info.code + info.size
+    check(
+        word(img, lo - 12) == 0x80A00000 and word(img, lo - 8) == info.size,
+        "Code segment",
+    )
+    routes = pin_map(img, info)
+    expected = {0x14: 1, 0x15: 4, 0x18: 6, 0x19: 9, 0x1C: 5, 0x1D: 11}
+    if info.ports == 4:
+        expected.update({0x2C: 17, 0x2D: 15})
+    check(routes == expected, "Pin selection differs")
+    table = immediate(img, info.dispatch, 0xF14)
+    check(
+        word(img, info.table - 12) == 0x28000000 + table
+        and word(img, info.table - 8) == 32,
+        "Jump table address",
+    )
+    check(info.offset(word(img, info.table + 4)) == info.pack, "Mode 1 dispatch")
+    check(
+        parcel(img, info.count_init) == 0xF94
+        and parcel(img, info.count_init + 2) == 64,
+        "Block size",
+    )
+    count = immediate(img, info.count_init + 4, 0x1114)
+    check(
+        count == immediate(img, info.pack, 0x1002) == immediate(img, info.copy, 0x1002),
+        "Block length address",
+    )
+    entries = []
+    destinations = []
+    for i in range(4):
+        ptr = info.pointers + 4 * i
+        # One of two output banks is selected at start and on subsequent interrupts.
+        call = info.selector + 30 * i
+        check(immediate(img, call, 0xF08) == ptr, "TX pointer")
+        fn = info.offset(immediate(img, call + 16, 0x1804))
+        banks = [immediate(img, fn + 52, 0xF1D), immediate(img, fn + 58, 0xF1F)]
+        check(
+            banks == [0x25A158 + 0x800 * i, 0x25A358 + 0x800 * i], "Alternating banks"
+        )
+        check(
+            wide(img, fn + 64) == 0x71EF8EBF and wide(img, fn + 68) == 0x4B7E8EBF,
+            "Bank select and store",
+        )
+        copy = info.copy + 6 + i * 30 + (6 if i else 0)
+        check(immediate(img, copy, 0x1014) == ptr, "Copy destination pointer")
+        dest = immediate(img, copy + (16 if not i else 6), 0xF08)
+        check(dest == info.tx + 512 * i, "Staging address")
+        destinations.append(dest)
+        move = info.offset(immediate(img, copy + (22 if not i else 16), 0x1804))
+        check(
+            wide(img, move + 18) == 0x707E09BF and wide(img, move + 22) == 0x70BE0A3F,
+            "Copy ABI",
+        )
+        port = 0x31002000 + 0x100 * i
+        dma = 0x31022000 + 0x100 * i
+        ctl = stores(img, info, port)
+        cfg = stores(img, info, dma + 8)
+        desc = stores(img, info, dma)
+        record = {
+            "buffer": hex(dest),
+            "tx_pointer": hex(ptr),
+            "banks": list(map(hex, banks)),
+            "sport": None,
+            "dai0_pins": [],
+        }
+        entries.append(record)
+        if i >= info.ports:
+            check(not (ctl or desc or cfg), "Unexpected extra port")
+            for addr in banks:
+                check(
+                    len(list(places(img, lo, hi, enc32(addr)))) == 1,
+                    "Other immediate bank use",
+                )
+            continue
+        setup = info.offset(immediate(img, info.setup + 22 * i, 0x1804))
+        if i == 2:
+            setup += 10  # port number initialized before the common fields
+        reg = 0x24 if i == 3 else 0x14
+        check(immediate(img, setup, 0xF00 + reg) == 0x400002, "DMA block size")
+        check(
+            [immediate(img, setup + 12 + j * 12, 0xF00 + reg) for j in range(2)]
+            == banks,
+            "TX initialization",
+        )
+        check(immediate(img, setup + 60, 0xF00 + reg) == 0x20119F0, "SPORT TX mode")
+        [dma_store] = desc
+        root = immediate(img, dma_store - 6, 0x1002) - 0x20
+        check(root == 0x25BD60 + 0x70 * i, "Descriptor root")
+        for j, bank in enumerate(banks):
+            [field] = stores(img, info, root + 4 + 8 * j)
+            check(
+                immediate(img, field - 10, 0xF02) == bank
+                and wide(img, field - 4) == 0x01841212,
+                "DMA address",
+            )
+            [link] = stores(img, info, root + 8 * j)
+            check(
+                immediate(img, link - 16 - 2 * j, 0xF02) == root + 8 * (1 - j),
+                "Circular link",
+            )
+        check(
+            immediate(img, dma_store + 62, 0xF14) == 0x114220 and dma_store + 68 in cfg,
+            "DMA setup",
+        )
+        check(dma_store + 92 in ctl and len(ctl) == 3, "SPORT init and activation")
+        sel = (0x14, 0x18, 0x1C, 0x2C)[i]
+        record.update(
+            sport=i,
+            dai0_pins=[routes[sel], routes[sel + 1]],
+            dma_init=hex(dma_store),
+            sport_init=hex(dma_store + 92),
+        )
+    initial = (
+        immediate(img, info.main_load, 0xF12),
+        immediate(img, info.fourth_usb_load, 0xF1F),
+    )
+    check(initial == (info.audio, info.audio + 0x700), "Entry pointers")
+    return entries, count, initial, destinations
+
+
+def alternate(img):
+    """Independent Dubshift 2.2.0: only compare pin selectors and SPORT enables."""
+    pins = {}
+    for idx, addr in enumerate([0x310C9180, 0x310C9184, 0x310C9188]):
+        at = 0x4B0146 + 36 * idx
+        check(immediate(img, at, 0x1100) == addr, "Alternate PIN register")
+        fields = immediate(img, at - 12, 0xF01)
+        for i in range(4):
+            value = fields >> (7 * i) & 127
+            if value:
+                pins[value] = idx * 4 + i + 1
+    check(
+        pins == {0x14: 1, 0x15: 4, 0x18: 6, 0x19: 9, 0x1C: 5, 0x1D: 11}, "Alternate SRU"
+    )
+    for i in range(3):
+        at = 0x4B0326 + i * 24
+        en = 0x4B04EE - i * 72
+        port = 0x31002000 + 256 * i
+        check(
+            immediate(img, at - 6, 0xF00) == 0x20119F0
+            and immediate(img, at, 0x1100) == port,
+            "Alternate CTL",
+        )
+        check(
+            immediate(img, en - 12, 0xF01) == 0x1000001
+            and immediate(img, en, 0x1100) == port,
+            "Alternate SPEN",
+        )
+    check(
+        all(
+            not list(places(img, 0x4AF8E8, len(img), enc32(v)))
+            for v in [0x31002300, 0x31022300, 0x310C918C, 0x310C9190]
+        ),
+        "Alternate extra register",
+    )
+    return {
+        "dai0_pins": [[pins[n], pins[n + 1]] for n in (20, 24, 28)],
+        "checked": "pin selectors and SPORT enables only",
+    }
+
+
+def pcm(sample):
+    limit = 5.0311198234558105
+    bounded = min(limit, max(-limit, sample))
+    value = int(struct.unpack("<f", struct.pack("<f", bounded * 426840000))[0])
+    check(-2147483648 <= value <= 2147483647, "PCM overflow")
+    return value
+
+
+def vectors():
+    # All excitations are exact binary fractions. The last two blocks cover
+    # cross-channel isolation, independent signs, clipping and cancellation.
+    yield [[0] * 64 for _ in range(7)]
+    for src in range(7):
+        for sample in range(64):
+            v = [[0] * 64 for _ in range(7)]
+            v[src][sample] = 0.25 if sample % 2 == 0 else -0.25
+            yield v
+    yield [[(i * 64 + n + 1) / 1024 for n in range(64)] for i in range(7)]
+    yield [
+        [(0, 8, -8, 0.5, 0.25, -0.5, 1, -1)[(i + n) % 8] for n in range(64)]
+        for i in range(7)
+    ]
+
+
+def test_vectors(img, info, bank=None):
+    candidate = bank is not None
+    command = None
+    entries, count, initial, destinations = trace(img, info)
+    begin = info.pack
+    end = begin + STOP - ENTRY
+    sources = [info.audio + 256 * i for i in (0, 1, 2, 5, 6, 7, 8)]
+    for entry, (left, right) in zip(entries, [(0, 2), (3, 4), (5, 6), (1, 1)]):
+        entry["source_lanes"] = [hex(sources[left]), hex(sources[right])]
+    if candidate:
+        check(info == STOMP, "Wrong target")
+        # Replace the block in a private copy only. No image is emitted.
+        code = program()
+        cpu = Controller(img)
+        command = monitor_packet(cpu, bank)
+        fallback = bytearray(command)
+        struct.pack_into("<f", fallback, 0x19C, 99)  # One step below Mix 100
+        original_ops = unpack_code(img, begin, end)
+        img = bytearray(img)
+        img[begin:end] = code + struct.pack("<H", 1) * ((end - begin - len(code)) // 2)
+    ops = unpack_code(img, begin, end)
+    for i, block in enumerate(vectors(), 1):
+        result, steps = execute(
+            ops,
+            begin,
+            info.epilogue,
+            count,
+            dict(zip(sources, block)),
+            destinations,
+            initial,
+            command,
+        )
+        main, aux, send, u1, u2, u3, u4 = block
+        if candidate:
+            params = (
+                begin,
+                info.epilogue,
+                count,
+                dict(zip(sources, block)),
+                destinations,
+                initial,
+            )
+            unchanged, _ = execute(original_ops, *params)
+            actual, _ = execute(ops, *params, fallback)
+            check(actual == unchanged, f"Fallback differs on vector {i}")
+            monitor = []
+            foh = []
+            for k in range(0, 64, 2):
+                bass = send[k]
+                guitar = (main[k] + main[k + 1]) / 2
+                monitor.extend(((main[k] + bass) / 2, (main[k + 1] + bass) / 2))
+                foh.extend((bass, guitar))
+            main, send = monitor, foh
+        for j, pair in enumerate([(main, send), (u1, u2), (u3, u4), (aux, aux)]):
+            expected = [pcm(value) for row in zip(*pair) for value in row]
+            check(result[j] == expected, f"Vector {i} failed at TX{j}")
+    report = {
+        "single_impulses": 448,
+        "blocks": i,
+        "words_compared": i * 512,
+        "instructions_per_block": steps,
+    }
+    if candidate:
+        # Distinct values at every position reveal accidental downmix, swap,
+        # crosstalk and early writes even if a pedal preset would be silent.
+        tags = {
+            p: [(i * 64 + n + 1) / 1024 for n in range(64)]
+            for i, p in enumerate(sources)
+        }
+        params = (begin, info.epilogue, count, tags, destinations, initial)
+        reference_words, _ = execute(original_ops, *params)
+        edited_words, _ = execute(ops, *params, command)
+        check(edited_words[0] != reference_words[0], "Positive control")
+        for preset in bank:
+            observed, normal_steps = execute(ops, *params, cpu.packet(preset))
+            check(observed == reference_words, "Monitor triggered by factory preset")
+        differences = [
+            (0x180, 4),
+            (0x182, 0),
+            (0x184, 13),
+            (0x190, 0x3F800000),
+            (0x19C, 0x42C60000),
+            (0x5E4, 0),
+            (0x5EC, 1),
+            (0x5F8, 1),
+        ]
+        for offset, other in differences:
+            cmd = bytearray(command)
+            struct.pack_into(
+                "<H" if offset in (0x180, 0x182) else "<I", cmd, offset, other
+            )
+            observed, _ = execute(ops, *params, cmd)
+            check(observed == reference_words, f"Unhandled change at {offset:#x}")
+        report.update(
+            fallback_blocks_compared=i,
+            factory_output_matches=len(bank),
+            negative_controls=len(differences),
+            fallback_instructions=normal_steps,
+            code_bytes=len(code),
+            available_bytes=end - begin,
+            code_sha256=digest(code),
+            tx0_frame=["(G_L+B)/2", "B", "(G_R+B)/2", "(G_L+G_R)/2"],
+            tx1_to_tx3="unchanged against independent reference",
+            hardware_tested=False,
+        )
+    else:
+        report.update(
+            output_path=entries,
+            packer_sha256=digest(img[begin:end]),
+            pack_offset=hex(begin),
+        )
+    return report
+
+
+def serial(img, bank):
+    cpu = Controller(img)
+    cmd = monitor_packet(cpu, bank)
+    nodes = [word(cmd, off) for off in (0x5EC, 0x5F8)]
+    check(
+        nodes == [2, 0],
+        "Serial A/B output IDs",
+    )
+    # For A==2 and B==0, the B output handler writes the L/R values to
+    # I1 and I5. This is static control-flow evidence, not execution of B.
+    check(
+        immediate(img, 0xA7C806, 0x1A51) == 0x25CC94
+        and immediate(img, 0xA7C9EA, 0x1A51) == 0x25CCA0,
+        "A/B node loads",
+    )
+    check(
+        [
+            immediate(img, 0xA7C798 + i * 6, op)
+            for i, op in enumerate((0xF11, 0xF15, 0xF13))
+        ]
+        == [0x2C5288, 0x2C5388, 0x2C5488],
+        "I1 I5 I3",
+    )
+    check(
+        wide(img, 0xA7C9DE) == 0x023E0032
+        and parcel(img, 0xA7C9E2) == 0x0111
+        and wide(img, 0xA7C9F0) == 0x01A88010,
+        "Serial A / B output branch",
+    )
+    for off, opcode in [
+        (0xA7C9FA, 0x937C),
+        (0xA7C9FC, 0x43BE813F),
+        (0xA7CA06, 0x9B7C),
+        (0xA7CA08, 0x4BBE813F),
+    ]:
+        check((wide if opcode > 65535 else parcel)(img, off) == opcode, "Dual store")
+    return {
+        "ARM_serial_output_ids": nodes,
+        "ARM_packet": digest(cmd),
+        "B_output_store_buffers": ["0x2c5288", "0x2c5388"],
+        "B_output_checked_statically": True,
+    }
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("stock", type=Path)
+    ap.add_argument("--dub11", type=Path)
+    ap.add_argument("--stage", type=Path)
+    ap.add_argument("--dub22", type=Path)
+    args = ap.parse_args()
+    img, bank = load(args.stock, "stock")
+    data = {
+        "scope": "Host execution of dispatch case 1 only. Static DMA and pin lookup. No board or analog test.",
+        "serial": serial(img, bank),
+        "stock": test_vectors(img, STOMP),
+        "monitor": test_vectors(img, STOMP, bank),
+    }
+    if args.dub11:
+        dub, bank = load(args.dub11, "dub11")
+        check(serial(dub, bank) == data["serial"], "Dubshift 1.1 Serial differs")
+        check(test_vectors(dub, STOMP) == data["stock"], "Dubshift 1.1 path differs")
+        check(
+            test_vectors(dub, STOMP, bank) == data["monitor"],
+            "Dubshift 1.1 monitor differs",
+        )
+        data["dubshift_1.1"] = "same tested path and results"
+    if args.stage:
+        data["stage_1.7.0"] = test_vectors(reference(args.stage, True), STAGE)
+    if args.dub22:
+        data["dubshift_2.2.0"] = alternate(reference(args.dub22, False))
+    print(json.dumps(data, indent=2))
+
+
+if __name__ == "__main__":
+    main()

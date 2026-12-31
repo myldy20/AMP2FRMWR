@@ -4,7 +4,8 @@ import { profiles } from "./profiles.mjs";
 
 const $ = (id) => document.getElementById(id);
 const label = (i) => (i < 6 ? "A" : "B") + ((i % 6) + 1);
-let width = 8,
+let sendMode = false,
+  width = 8,
   current = null,
   product = null,
   revision = 0;
@@ -75,11 +76,11 @@ async function render(file) {
       profiles[current.original].base === "stock"
         ? "Stomp 2.5.0"
         : "Dubshift 1.1";
-    if (width === 6) {
+    if (!sendMode && width === 6) {
       status(version + " проверена. Для 6+6 патч не требуется.");
       return;
     }
-    const built = await experiment(current, width);
+    const built = await experiment(current, sendMode ? "send" : width);
     if (ticket !== revision) return;
     product = built;
     status(
@@ -250,20 +251,33 @@ $("play").onclick = async () => {
   source.start();
   $("play").textContent = "Стоп";
 };
-function setTab(audio) {
+function setTab(hash) {
+  const audio = hash === "#phones";
+  const split = hash === "#send";
   if (!audio) stop();
   $("audio").hidden = !audio;
   $("route").hidden = audio;
-  $("routeTab").setAttribute("aria-pressed", String(!audio));
+  $("parallelInfo").hidden = $("parallelCaution").hidden = split;
+  $("sendInfo").hidden = $("sendCaution").hidden = !split;
+  $("patchTitle").textContent = split
+    ? "Патч SEND L/R · IPS"
+    : "Собрать патч IPS";
+  $("routeTab").setAttribute("aria-pressed", String(!audio && !split));
   $("audioTab").setAttribute("aria-pressed", String(audio));
+  $("sendTab").setAttribute("aria-pressed", String(split));
+  if (sendMode !== split) {
+    sendMode = split;
+    if (current || !pending) void render(null);
+  }
 }
-function navigate(audio) {
-  setTab(audio);
-  history.replaceState(null, "", audio ? "#phones" : "#routing");
+function navigate(hash) {
+  setTab(hash);
+  history.replaceState(null, "", hash);
 }
-$("audioTab").onclick = () => navigate(true);
-$("routeTab").onclick = () => navigate(false);
-window.addEventListener("hashchange", () => setTab(location.hash === "#phones"));
-setTab(location.hash === "#phones");
+$("audioTab").onclick = () => navigate("#phones");
+$("routeTab").onclick = () => navigate("#routing");
+$("sendTab").onclick = () => navigate("#send");
+window.addEventListener("hashchange", () => setTab(location.hash));
+setTab(location.hash);
 window.addEventListener("pagehide", stop);
 weights();
