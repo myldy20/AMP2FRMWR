@@ -1,0 +1,15 @@
+__pycache__/
+.venv/
+.ruff_cache/
+*.pyc
+*.zip
+*.bin
+*.img
+*.ips
+*.wav
+*.factory
+*.dxe
+local/
+private/
+node_modules/
+.DS_Store
