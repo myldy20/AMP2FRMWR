@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#15181a" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; media-src 'self' blob:"
+    />
+    <title>AMP2FRMWR · Ampero II Stomp</title>
+    <link rel="stylesheet" href="./style.css" />
+    <link rel="icon" href="./mark.svg" />
+    <script type="module" src="./app.mjs"></script>
+  </head>
+  <body>
+    <header>
+      <div class="row wrap">
+        <div class="brand">
+          <img src="./mark.svg" width="34" height="34" alt="" />AMP2FRMWR
+        </div>
+        <a class="repo" href="https://github.com/myldy20/AMP2FRMWR">GitHub ↗</a>
+      </div>
+    </header>
+    <main class="wrap">
+      <div class="intro">
+        <div>
+          <p class="label">HOTONE · MP-300</p>
+          <h1>Ampero II Stomp</h1>
+        </div>
+        <span class="badge">Тестовая версия</span>
+      </div>
+      <nav aria-label="Разделы">
+        <button id="routeTab" aria-pressed="true" aria-controls="route">
+          Роутинг
+        </button>
+        <button id="audioTab" aria-pressed="false" aria-controls="audio">
+          Наушники
+        </button>
+      </nav>
+      <section id="route">
+        <div class="columns">
+          <article>
+            <h2>Как поделить 12 ячеек?</h2>
+            <div class="segments" role="group" aria-label="Размеры веток">
+              <button data-width="6" aria-pressed="false">6+6</button>
+              <button data-width="7" aria-pressed="false">7+5</button>
+              <button data-width="8" aria-pressed="true">8+4</button>
+              <button data-width="9" aria-pressed="false">9+3</button>
+            </div>
+            <div class="screen">
+              <div class="row small">
+                <span>ЭКРАН ПЕДАЛИ</span><span id="widthLabel">8+4</span>
+              </div>
+              <div id="grid" class="grid"></div>
+              <div class="row legend">
+                <span class="a" id="aCount"></span
+                ><span class="b" id="bCount"></span>
+              </div>
+            </div>
+            <p class="note" id="layoutText" aria-live="polite"></p>
+            <p id="compat"></p>
+            <details>
+              <summary>Что удалось проверить</summary>
+              <p>
+                ARM-код формирует команды для 12 блоков. В обоих DSP найдены
+                инструкции выбора входа B и обращения к буферам на границе
+                цепочек. Для DSP проверены адреса и логика отдельных участков.
+                Звук на педали не тестировался.
+              </p>
+              <p>
+                В варианте 8+4 проверены Black Twin и 600 сочетаний позиции и
+                номера User IR на каждой базе. Для чтения IR использовалась
+                модель накопителя.
+              </p>
+              <a
+                href="https://github.com/myldy20/AMP2FRMWR/blob/main/docs/analysis.md"
+                >Разбор и ограничения ↗</a
+              >
+            </details>
+          </article>
+          <article>
+            <h2>Собрать патч IPS</h2>
+            <p class="muted">
+              Выбери оригинальный
+              <a
+                href="https://www.hotone.jp/brands/hotone/products/ampero-ii-stomp"
+                >Stomp 2.5.0</a
+              >
+              или <a href="https://dubshift.dev/patch">Dubshift 1.1</a> без
+              дополнительных модификаций.
+            </p>
+            <label id="drop" class="drop">
+              <svg
+                aria-hidden="true"
+                width="32"
+                height="32"
+                viewBox="0 0 32 32"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path d="M16 22V4M9 11l7-7 7 7M4 21v5q0 2 2 2h20q2 0 2-2v-5" />
+              </svg>
+              <b id="pickTitle">Выбрать ZIP или BIN</b>
+              <small id="pickSize">До 32 МБ · обработка в браузере</small>
+              <input id="firmware" type="file" accept=".bin,.zip" />
+            </label>
+            <p id="feedback" role="status"></p>
+            <div class="buttons" id="exports" hidden>
+              <button id="saveIps" class="primary">Скачать IPS</button>
+              <button id="saveJson" class="secondary">Отчёт JSON</button>
+            </div>
+            <div class="warning">
+              <b>Только для исследования</b>
+              <p>
+                IPS применяется к распакованным данным LZO. Педаль и Ampero II
+                Setup этот файл не принимают. Патч меняет границу глобально и не
+                добавляет пункт PHONES MIX.
+              </p>
+            </div>
+          </article>
+        </div>
+      </section>
+      <section id="audio" hidden>
+        <div class="columns">
+          <article>
+            <h2>Бас в SEND, гитара в MAIN</h2>
+            <p class="muted">
+              Штатная схема Serial оставляет восемь мест под гитару. Для неё
+              менять ширину цепей не нужно.
+            </p>
+            <div class="serial">
+              <div class="leg">
+                <span>IN L</span><b>Бас · A1–A3</b><strong>SEND L</strong>
+              </div>
+              <div class="bridge">A4 · FX Loop · Mono L · Mix 100</div>
+              <div class="leg">
+                <span>RTN L</span><b>Гитара · A5–B6</b><strong>MAIN</strong>
+              </div>
+            </div>
+            <p>
+              В A4 бас уходит в посыл. С возврата в оставшиеся блоки попадает
+              гитара. Регулятор Mix в этом блоке оставь на 100, иначе бас тоже
+              пойдёт через гитарный усилитель.
+            </p>
+            <div class="warning">
+              <b>Это макет меню</b>
+              <p>
+                У штатной прошивки PHONES и MAIN используют общий источник.
+                Возможность отделить их на плате Stomp ещё не подтверждена.
+              </p>
+            </div>
+          </article>
+          <article>
+            <h2>Пример мониторинга</h2>
+            <p class="label">GLOBAL &nbsp; / &nbsp; I/O</p>
+            <div class="screen">
+              <div class="row">
+                <b>PHONES MIX</b
+                ><button
+                  role="switch"
+                  id="mix"
+                  aria-checked="false"
+                  aria-label="Подмешать SEND в наушники"
+                >
+                  <span>OFF</span><i></i>
+                </button>
+              </div>
+              <div class="row level">
+                <label for="gain">SEND к MAIN</label
+                ><output id="value" for="gain">−6 дБ</output>
+              </div>
+              <input
+                type="range"
+                id="gain"
+                min="-60"
+                max="0"
+                step="1"
+                value="-6"
+                disabled
+              />
+              <div class="weights"><div id="wMain"></div></div>
+              <div class="row legend">
+                <span class="a" id="mainShare"></span
+                ><span class="b" id="sendShare"></span>
+              </div>
+            </div>
+            <p class="muted">
+              Для прослушивания выбери стереозапись. Левый канал играет роль
+              SEND, правый — MAIN. Включи PHONES MIX, чтобы услышать оба
+              инструмента по центру.
+            </p>
+            <div class="buttons">
+              <label class="secondary file"
+                >Открыть WAV<input
+                  type="file"
+                  id="listen"
+                  accept=".wav,audio/wav"
+              /></label>
+              <button class="primary" id="play" disabled>Слушать</button>
+            </div>
+            <p id="soundStatus" role="status">
+              До 32 МБ. Громкость предпрослушивания снижена.
+            </p>
+          </article>
+        </div>
+      </section>
+      <noscript>Включи JavaScript для локальной проверки файлов.</noscript>
+    </main>
+    <footer class="wrap row">
+      <span>Независимый проект · GPLv3</span
+      ><a href="https://github.com/myldy20/AMP2FRMWR/blob/main/lab/results.json"
+        >Результаты тестов ↗</a
+      >
+    </footer>
+  </body>
+</html>
